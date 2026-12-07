@@ -36,7 +36,23 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e './drive-search[test]'
       - run: python -m pytest drive-search/tests -q
-      - run: python -m compileall -q drive-search/src customizations
+      - run: python -m compileall -q drive-search/src
+
+  slack-bot-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: slack-bot/uv.lock
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install -e './slack-bot[test]'
+      # Tests pin the sidecar's request/response contract module.
+      - run: python -m pip install -e './drive-search'
+      - run: python -m pytest slack-bot/tests -q
+      - run: python -m compileall -q slack-bot/src
 
   container-builds:
     runs-on: ubuntu-24.04
@@ -50,11 +66,10 @@ jobs:
           file: drive-search/Dockerfile
           push: false
           tags: mhabgpt-drive-search:ci
-      - name: Build derived Open WebUI
+      - name: Build Slack bot
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/open-webui.Dockerfile
+          file: slack-bot/Dockerfile
           push: false
-          tags: mhabgpt-open-webui:ci
-          build-args: OPEN_WEBUI_VERSION=v0.11.4
+          tags: mhabgpt-slack-bot:ci

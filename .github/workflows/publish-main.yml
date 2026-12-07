@@ -1,0 +1,55 @@
+name: Publish main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Merge-deploy publishes each merge commit as immutable `main-<shortsha>`
+# (plus the moving `main` tag) so the NUC poller can deploy exactly what
+# origin/main points at. Publish jobs are never cancelled mid-flight: the
+# SHA being deployed must always exist in GHCR.
+concurrency:
+  group: publish-main-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - image: mhabgpt-drive-search
+            dockerfile: drive-search/Dockerfile
+          - image: mhabgpt-slack-bot
+            dockerfile: slack-bot/Dockerfile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lowercase repository owner and short SHA for GHCR
+        id: meta
+        run: |
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          # 7-character short SHA; deploy/scripts/auto-deploy.sh computes the
+          # same value with `git rev-parse --short=7 origin/main`.
+          echo "short_sha=$(git rev-parse --short=7 "${GITHUB_SHA}")" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: >-
+            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.image }}:main,
+            ghcr.io/${{ steps.meta.outputs.owner }}/${{ matrix.image }}:main-${{ steps.meta.outputs.short_sha }}
+          provenance: true
+          sbom: true
