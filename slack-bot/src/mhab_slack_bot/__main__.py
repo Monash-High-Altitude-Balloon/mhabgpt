@@ -19,6 +19,21 @@ logger = logging.getLogger(__name__)
 HEALTH_PROBE_INTERVAL_SECONDS = 30.0
 
 
+def register_handlers(app: AsyncApp, bot: MhabSlackBot) -> None:
+    """Wire Slack Events API handlers into the Bolt app.
+
+    Bolt rejects subtype-qualified ``message.im``; register ``message`` and
+    let ``event_disposition`` filter DMs (``channel_type == "im"``).
+    """
+
+    async def handle_payload(body: dict) -> None:
+        event = body.get("event") or {}
+        await bot.handle_event(event)
+
+    app.event("app_mention")(handle_payload)
+    app.event("message")(handle_payload)
+
+
 async def run() -> None:
     settings = get_settings()
     state = BotState()
@@ -31,13 +46,7 @@ async def run() -> None:
         process_before_response=True,
     )
     bot = MhabSlackBot(settings, pipeline, app.client, state)
-
-    async def handle_payload(body: dict) -> None:
-        event = body.get("event") or {}
-        await bot.handle_event(event)
-
-    app.event("app_mention")(handle_payload)
-    app.event("message.im")(handle_payload)
+    register_handlers(app, bot)
 
     # Probe the sidecar before connecting so a healthy stack can pass its
     # Compose healthcheck even while Slack is slow to accept the socket.
@@ -46,8 +55,32 @@ async def run() -> None:
     runner = await serve_health(state, settings.health_host, settings.health_port)
     handler = AsyncSocketModeHandler(app, settings.slack_app_token)
 
-    async def on_connect(*_: object) -> None:
-        state.websocket_connected = True
+    async def on_close(code: object = None, reason: object = None) -> None:
+        state.websocket_connected = False
+        logger.warning("Socket Mode closed (code=%r, reason=%r)", code, reason)
+
+    async def on_error(error: object) -> None:
+        logger.error("Socket Mode error: %r", error)
+
+    handler.client.on_close_listeners.append(on_close)
+    handler.client.on_error_listeners.append(on_error)
+
+    async def health_probe() -> None:
+        while True:
+            await asyncio.sleep(HEALTH_PROBE_INTERVAL_SECONDS)
+            try:
+                state.websocket_connected = await handler.client.is_connected()
+            except Exception:
+                state.websocket_connected = False
+            try:
+                await refresh_drive_health(bot)
+            except Exception:
+                state.drive_service_ok = False
+
+    probe = asyncio.create_task(health_probe())
+    try:
+        await handler.connect_async()
+        state.websocket_connected = await handler.client.is_connected()
         if bot.bot_user_id is None:
             try:
                 auth = await app.client.auth_test()
@@ -62,32 +95,13 @@ async def run() -> None:
             if settings.slack_allowed_channel_ids or settings.slack_allowed_user_ids
             else "all channels and DMs (test phase)",
         )
-
-    async def on_disconnect(*_: object) -> None:
-        state.websocket_connected = False
-
-    async def on_error(error: BaseException) -> None:
-        logger.error("Socket Mode error: %r", error)
-
-    handler.client.on("connect", on_connect)
-    handler.client.on("disconnect", on_disconnect)
-    handler.client.on("error", on_error)
-
-    async def health_probe() -> None:
-        while True:
-            await asyncio.sleep(HEALTH_PROBE_INTERVAL_SECONDS)
-            try:
-                await refresh_drive_health(bot)
-            except Exception:
-                state.drive_service_ok = False
-
-    probe = asyncio.create_task(health_probe())
-    try:
-        await handler.start_async()  # runs until the task is cancelled
+        await asyncio.sleep(float("inf"))
     finally:
         probe.cancel()
         with suppress(asyncio.CancelledError):
             await probe
+        with suppress(Exception):
+            await handler.close_async()
         await runner.cleanup()
         await pipeline.aclose()
         await zen.aclose()
