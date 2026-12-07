@@ -2,184 +2,152 @@
 
 ## Overview
 
-MHAB-GPT has a Windows prototype mode and a portable Ubuntu server mode. Both
-use the same Open WebUI filter and read-only Google Drive sidecar. The Windows
-launcher is foreground and loopback-only; the server uses two containers on an
-unpublished Compose network behind Nginx Proxy Manager.
+MHAB-GPT answers MHAB's Google Drive questions inside Slack. The front end is
+a Slack bot (`slack-bot/`); retrieval runs through the read-only Google Drive
+sidecar (`drive-search/`), and answers are generated on OpenCode Zen free
+models. Open WebUI (the earlier branded-UI front end) and the self-hosted
+LiteLLM gateway were retired in `0.3.0`; see
+[ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md).
+
+The production host is the **MHAB NUC** in the home rack's DMZ
+(`business-dmz`, `10.70.0.10/24`). The DMZ firewall drops inbound traffic and
+private-destination forwarding, so the whole deployment is **outbound-only**:
+Slack Socket Mode (WSS to `slack.com`), OpenCode Zen (`opencode.ai`), the
+Google Drive API, and a systemd-timer poll of `github.com`/`ghcr.io`. Nothing
+is published to the host, no TLS is terminated locally, and there is no
+inbound webhook.
 
 ```text
-start-open-webui.bat
-    |
-    |-- creates/checks project-local Python runtime
-    |-- installs pinned Open WebUI release when absent
-    |-- applies the exact-name branding compatibility patch
-    |-- idempotently configures the mandatory Drive filter and model preset
-    |-- starts the read-only Drive sidecar in the same console
-    `-- runs open-webui serve in the foreground
-            |
-            |-- HTTP: 127.0.0.1:8080
-            |-- state: backend/shared/data
-            `-- model caches: backend/shared/cache
-
-            |-- Drive HTTP: 127.0.0.1:8091
-            |-- Drive OAuth: drive.readonly only
-            |-- Drive scope: fixed configured folder and descendants
-            |-- Drive metadata index: SQLite/FTS5, no document content
-            `-- Drive document processing: memory only
+Slack workspace
+   ▲  Socket Mode: outbound WSS (public 443)
+   │
+┌──┴──────────────────────────── NUC "business-dmz" ─────────────────────────┐
+│  Docker Compose stack (outbound-only; nothing published to the host)       │
+│                                                                            │
+│  slack-bot ──HTTP──► drive-search:8091 ──HTTPS──► Google Drive API         │
+│      │     (Compose net `retrieval`, bearer token; drive.readonly,         │
+│      │      fixed root, metadata-only SQLite/FTS5 index)                   │
+│      └──HTTPS──► opencode.ai/zen/v1 (OpenAI-compatible, free `*-free`)     │
+│                                                                            │
+│  systemd timer mhabgpt-deploy (≈ every 2 min) ──HTTPS──► github.com fetch  │
+│                                                   └─────► ghcr.io pull     │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-## Ubuntu server topology
+The Windows prototype remains supported for **sidecar-only development**
+through the batch launchers; the bot pipeline itself runs on the Compose host.
 
-```text
-public HTTPS -> Nginx Proxy Manager -> VM LAN port -> open-webui:8080
-                                                       |
-                                  mandatory filter -> drive-search:8091
-                                                       |
-                                                       `-> Google Drive API
-```
+## Retrieval pipeline (in the bot)
 
-The Open WebUI image is derived from the exact pinned upstream tag solely to
-apply the documented branding patch and include the idempotent configuration
-job. The Drive sidecar has its own minimal Python 3.11 image. Production pulls
-immutable release tags from private GHCR; it does not build a moving branch.
+Per qualifying Slack event (mention in an allowlisted channel, or DM):
 
-Named volumes hold Open WebUI data, the writable OAuth token, and the
-metadata-only Drive index. The OAuth client JSON and environment files are
-host-mounted secrets outside Git. The sidecar is never published to the host.
+1. Resolve thread history into a bounded prompt (`MAX_HISTORY_TOKENS`,
+   newest-first).
+2. `POST /candidates/stream` — metadata shortlist (limit `CANDIDATE_LIMIT`),
+   SSE progress feeds the in-thread status message.
+3. A planner LLM call on Zen (`PLANNER_REASONING_EFFORT=none`) selects at most
+   `MAX_SELECTED_FILES` file IDs plus optional expansion queries; invalid JSON
+   falls back to shortlist order, never to "no retrieval".
+4. `POST /retrieve/selected/stream` — the sidecar revalidates scope,
+   downloads/extracts in parallel, and returns ranked passages inside its
+   evidence-token budget. One bounded follow-up round runs when the first
+   selection produced no extractable evidence.
+5. An answer LLM call on Zen (`ANSWER_REASONING_EFFORT=low`) with the
+   evidence injected as a system message instructing citations of Drive
+   title, modified time, and URL.
+6. The answer is posted in-thread; the status message is edited through the
+   sidecar's progress phases and deleted before the answer appears.
 
-An Open WebUI filter attached to the MHAB-GPT model calls the sidecar before
-every chat request, replaces stale evidence with current evidence, and then
-passes the bounded prompt to the existing LiteLLM model connection.
+Invariants (binding, `AGENTS.md`): **retrieve before every generation** and
+**fail closed** (sidecar stopped/error → visible in-thread error, never a
+memory answer), `drive.readonly` only, fixed root, metadata-only index,
+document bodies memory-only.
+
+## Bot runtime rules
+
+- Ignore bot echoes and message subtypes; channels answer `app_mention`, DMs
+  answer `message.im`.
+- One question at a time per channel/thread (an in-process lock): a second
+  question gets a "still working" reply rather than a parallel pipeline.
+- Empty allowlists mean "answer everything" (test phase); `SLACK_NON_ALLOWED_BEHAVIOR`
+  chooses silence or a polite notice for non-allowlisted channels.
+- A loopback `/health` endpoint reports `status`, `websocket_connected`,
+  `drive_service_ok` and `last_answer_at` for the Compose healthcheck.
+- Free-tier Zen 429s (and 5xx/timeouts) retry with exponential backoff and
+  jitter; exhaustion posts a friendly error with the retry count — never a
+  silent non-reply.
 
 ## Standards-first rule
 
-Implementation must prefer documented Open WebUI features, official Google
-APIs, and maintained upstream components. Custom glue is permitted only where a
-stated requirement is not met by those options, and it must be the smallest
-replaceable adapter. This rule is binding in `AGENTS.md` and explained in
+Implementation must prefer documented upstream features, official Google
+APIs, and maintained components. Custom glue is permitted only where a stated
+requirement is not met, and it must be the smallest replaceable adapter. This
+rule is binding in `AGENTS.md` and explained in
 [ADR-0004](decisions/0004-standards-first-integration.md).
 
-The Drive sidecar is that narrow exception: Open WebUI's picker is manual,
-`oikb` and external knowledge require a persistent index, and MCP/OpenAPI tools
-are model-selected rather than mandatory. The adapter therefore uses official
-Drive/OAuth libraries and a supported Open WebUI model filter instead of
-inventing authentication, storage, or a tool protocol.
+- The **sidecar** is one exception: mandatory live retrieval with a fixed
+  root cannot be done by a manual picker or model-selected tools.
+- The **bot** is the second: a native Slack/Drive connector cannot enforce
+  retrieve-before-generate, and plain Events API needs an inbound URL, which
+  the DMZ posture forbids — so a Socket Mode bot owning the pipeline is the
+  minimal glue (ADR-0006).
+- The **poll-merge deployer** (systemd timer + `auto-deploy.sh`) is the third:
+  the only container-native standard pull mechanism that needs no inbound
+  connection. The `:main-<shortsha>` merge tags are the documented exception
+  to "immutable release tags only" (still content-addressed by SHA).
 
 ## Repository layout
 
 ```text
 mhabgpt/
-|-- start-open-webui.bat          # Bootstrap and foreground server launcher
-|-- customizations/
-|   |-- apply_branding.py         # Idempotent exact-name compatibility patch
-|   |-- configure_drive_grounding.py # Idempotent database configuration
-|   `-- drive_grounding_filter.py # Mandatory Open WebUI retrieval filter source
+|-- slack-bot/                    # Slack front end (bot, pipeline, Zen client)
+|   `-- Dockerfile                # Minimal Linux bot image (python:3.11-slim)
 |-- drive-search/                 # Read-only Google Drive sidecar source
 |   `-- Dockerfile                # Minimal Linux sidecar image
 |-- deploy/
-|   |-- compose.yaml              # Single-VM production topology
-|   |-- open-webui.Dockerfile     # Pinned upstream image plus customizations
-|   |-- scripts/                  # Preflight, deployment, smoke, backup, restore
+|   |-- compose.yaml              # Outbound-only two-service topology
+|   |-- scripts/                  # Preflight, deploy, auto-deploy, smoke, backup
+|   |-- systemd/                  # mhabgpt-deploy.{service,timer}
 |   `-- secrets/*.example         # Safe configuration templates only
-|-- .github/workflows/            # Linux CI and immutable GHCR releases
-|-- setup-drive-search.bat        # Installs the sidecar's small environment
-|-- authorize-drive-search.bat    # One-time OAuth and scope verification
-|-- start-drive-search.bat        # Foreground sidecar launcher
+|-- .github/workflows/            # CI, publish-main (merge), release (tags)
+|-- setup-drive-search.bat        # Windows prototype: sidecar environment
+|-- authorize-drive-search.bat    # Windows prototype: one-time OAuth
+|-- start-drive-search.bat        # Windows prototype: foreground sidecar
 |-- ai-docs/                      # Maintainer and operator documentation
-|-- backend/                      # Generated; ignored by Git
-|   |-- releases/
-|   |   `-- 0.11.4/.venv/        # Pinned application release
-|   |-- runtime/
-|   |   |-- python/               # uv-managed CPython 3.11
-|   |   `-- uv-cache/             # Download/build cache
-|   `-- shared/
-|       |-- data/                 # Durable application state and secret key
-|       |-- cache/                # Downloaded ML/model caches
-|       `-- secrets/drive-search/ # Private sidecar config and encrypted OAuth token
+|-- backend/                      # Generated (Windows prototype); ignored
 |-- .gitignore
 `-- README.md
 ```
 
 ## Persistence boundaries
 
-`backend/shared/data/` is the critical durable directory. It contains the
-SQLite database, accounts, chats, configuration, uploads, generated files, and
-`.webui_secret_key`. Losing this directory loses instance state.
+- `drive-search-state` volume: the POSIX mode-0600 OAuth refresh token.
+- `drive-search-cache` volume: the metadata-only SQLite/FTS5 index
+  (rebuildable; refreshed through the Drive Changes API).
+- The **bot is stateless**: conversation history comes from the Slack thread
+  itself (fetched via `conversations.replies`), so a container restart loses
+  nothing.
+- Document content is never a persistence boundary: it is fetched and
+  extracted in memory for one request.
+- The retired `open-webui-data` volume (chats, uploads, secret key) is cold
+  data; keep it for one release after cutover, then remove it.
 
-`backend/shared/cache/` contains reproducible downloaded assets, including the
-default embedding model. It can be recreated, but retaining it avoids a large
-download and slow first startup.
-
-`backend/releases/` and `backend/runtime/` are generated dependencies. They can
-be recreated from the launcher and the pinned release value.
-
-`drive-search/.venv/` is a generated, reproducible environment. Drive document
-content is never a persistence boundary: it is fetched and extracted in memory
-for one request. `backend/shared/cache/drive-search/metadata.sqlite3` contains
-only file/folder metadata and is incrementally refreshed using Drive Changes.
-
-On the Ubuntu server, equivalent boundaries are the `open-webui-data`,
-`drive-search-state`, and `drive-search-cache` named volumes. The state volume
-contains the POSIX mode-0600 OAuth token; full at-rest protection comes from
-encrypted VM storage and encrypted off-host backups. The Windows DPAPI token
-cannot be copied to Linux and requires a one-time server authorization.
-
-## Runtime configuration
-
-The launcher owns the following material configuration:
-
-| Setting | Value | Reason |
-| --- | --- | --- |
-| Open WebUI release | `0.11.4` | Reproducible deployments |
-| Python | `3.11`, managed by `uv` | Supported runtime with isolated dependencies |
-| Bind host | `127.0.0.1` | Local-machine access only |
-| Port | `8080` | Open WebUI default Python port |
-| Display name | `MHAB-SEARCH` | Access-portal (frontend) identity |
-| Model preset | `MHAB-GPT vX.Y.Z` | Engine identity, versioned from `VERSION` |
-| Uvicorn workers | `1` | Required for the local SQLite/Chroma arrangement |
-| Allowed origins | `127.0.0.1:8080`, `localhost:8080` | Restricts browser origins to the local instance |
-| Drive sidecar host | `127.0.0.1` | Prevents network access from other machines |
-| Drive sidecar port | `8091` | Separate operational and security boundary |
-| Drive OAuth scope | `drive.readonly` | Permits viewing/downloading but no modification |
-| Drive evidence budget | `8,000` estimated tokens | Bounds model context and data transfer |
-| Drive metadata shortlist | `50` files | Bounds the LLM planning call |
-| Parsed files per round | `5` | Bounds downloads and extraction |
-
-Package, Python, Hugging Face, Sentence Transformers, Torch, and TikToken caches
-are explicitly redirected beneath `backend/`. The setup does not install Open
-WebUI or Python globally. The pre-existing `uv` executable is used only to
-bootstrap a missing release.
-
-## Process lifecycle
-
-Open WebUI runs in the visible launcher console rather than as a service. The
-Drive sidecar shares that console. Closing it ends both processes. Normal
-shutdown is Ctrl+C; wait for ports 8080 and 8091 to close before answering `Y`
-if Windows asks whether to terminate the batch job.
+On Windows the equivalents are `backend/shared/secrets/drive-search/` (private
+config and DPAPI token) and `backend/shared/cache/drive-search/` (index).
 
 ## Network and security boundary
 
-- The server listens only on `127.0.0.1`; other machines cannot connect.
-- CORS is restricted to the two local URL forms.
-- Chat requests use the configured remote LiteLLM backend. Prompts, attachments,
-  and model responses sent through that connection leave the local machine even
-  though the MHAB-GPT web interface itself is local-only. See the
-  [LiteLLM integration guide](integrations/litellm.md).
-- The generated secret key is stored with application data and must remain
-  private and stable across restarts.
-- Retrieved Drive passages enter the prompt and therefore leave the local
-  machine through `litellm.example.org`. The sidecar itself retains no document
-  content.
-- The sidecar accepts only a loopback bearer-authenticated retrieval operation.
-  Its OAuth token is encrypted for the authorizing Windows account and requests
-  exactly `drive.readonly`.
-- No TLS is configured because traffic never leaves the local loopback
-  interface.
-- Do not change the host to `0.0.0.0` without a separate authentication,
-  reverse-proxy, TLS, and hardening review.
+- Nothing is published to the host; both services bind container interfaces
+  on the unpublished `retrieval` network. The sidecar keeps its bearer token
+  even though its port is unreachable from outside.
+- Egress (public 443 only): `slack.com`/`*.slack.com` (WSS + web API),
+  `opencode.ai`, Google (`*.googleapis.com`), `github.com`, `ghcr.io` (plus
+  `*.blob.core.windows.net` redirects).
+- Prompts and retrieved passages leave the NUC to Slack (message history) and
+  OpenCode Zen (free-tier terms, accepted for the test phase with real data).
+  The sidecar itself retains no document content.
+- Registry pulls use a read-only GHCR credential stored in Docker on the NUC,
+  never in Git or `.env`.
 
-In Compose, Open WebUI reaches `http://drive-search:8091`. The sidecar binds
-all container interfaces but has no host `ports` entry, retains bearer
-authentication, and accepts only the fixed-root retrieval API. Open WebUI is
-the only published service and NPM supplies public TLS. The VM firewall limits
-that published port to the NPM host.
+In the Windows prototype both services bind loopback and there is no TLS
+because traffic never leaves the local machine.

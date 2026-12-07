@@ -11,19 +11,21 @@ stamp="$(date -u +'%Y%m%dT%H%M%SZ')"
 destination="$backup_root/$stamp"
 
 install -d -m 0700 "$destination"
-was_running="$(docker compose ps --status running --quiet open-webui)"
+# The Slack bot is stateless; only the sidecar volumes are durable state.
+# A consistent snapshot is taken while the sidecar is idle between requests.
+was_running="$(docker compose ps --status running --quiet drive-search)"
 if [[ -n "$was_running" ]]; then
-  docker compose stop open-webui
+  docker compose stop drive-search
 fi
 
-restart_webui() {
+restart_sidecar() {
   if [[ -n "$was_running" ]]; then
-    docker compose up -d open-webui
+    docker compose up -d drive-search
   fi
 }
-trap restart_webui EXIT
+trap restart_sidecar EXIT
 
-for volume_suffix in open-webui-data drive-search-state drive-search-cache; do
+for volume_suffix in drive-search-state drive-search-cache; do
   volume_name="${project_name}_${volume_suffix}"
   docker volume inspect "$volume_name" >/dev/null
   docker run --rm \
@@ -34,7 +36,7 @@ for volume_suffix in open-webui-data drive-search-state drive-search-cache; do
 done
 
 tar -C "$deploy_dir" -czf "$destination/deployment-secrets.tar.gz" \
-  .env secrets/drive-search.env secrets/google-oauth-client.json
+  .env secrets/drive-search.env secrets/slack-bot.env secrets/google-oauth-client.json
 docker compose images >"$destination/images.txt"
 (cd "$destination" && sha256sum *.tar.gz images.txt >SHA256SUMS)
 chmod -R go-rwx "$destination"

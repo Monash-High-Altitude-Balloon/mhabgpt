@@ -1,5 +1,28 @@
 # Validation record
 
+## 2026-12-07: Slack bot migration (`0.3.0`, branch `feature/slack-bot-deployment`)
+
+Open WebUI and the Windows prototype were removed; the Slack bot, its ported
+retrieval pipeline, and the poll-merge deploy tooling were added. Validation
+on an Ubuntu workspace (no Docker available locally):
+
+| Check | Result |
+| --- | --- |
+| Sidecar suite | 41 passed (`pytest drive-search/tests -q`) |
+| Slack bot suite | 38 passed (`pytest slack-bot/tests -q`) — event filters, pipeline with fake sidecar/Zen, fail-closed 5xx, planner JSON repair, 429 backoff, history trimming, health endpoint |
+| Contract pin | Bot tests validate fake payloads against `mhab_drive_search.schemas` |
+| Runtime import isolation | Bot imports need no `mhab_drive_search` module (Compose contract is JSON) |
+| Python compilation | Both packages compile (`compileall`) |
+| Lock files | `uv.lock` + hash-locked `requirements.lock` generated for `slack-bot` |
+| Compose YAML | Parses; renders with the example env placeholders |
+| Shell scripts | `bash -n` clean (preflight, smoke, backup, restore, auto-deploy) |
+| Zen endpoint live probe | `GET/POST https://opencode.ai/zen/v1/...` reachable; free-tier 429 (`FreeUsageLimitError`) observed and handled by design |
+
+Not yet exercised (requires the NUC): live Compose start, Socket Mode
+connection, headless Drive authorize, mention round-trip with real Drive
+data, merge-deploy tick, and backup/restore. These are the acceptance gates
+in `deployment.md`.
+
 ## 2026-12-07: Public organisation repository port (`v0.2.3`)
 
 The audited `v0.2.3` tree was ported as a clean-slate public repository under

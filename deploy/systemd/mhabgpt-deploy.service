@@ -1,0 +1,13 @@
+[Unit]
+Description=MHAB-GPT poll-merge auto-deploy (slack-bot and Drive sidecar images)
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/mhabgpt/deploy
+# Invoked through bash so the checked-in file mode does not matter.
+ExecStart=/bin/bash /opt/mhabgpt/deploy/scripts/auto-deploy.sh
+# A deploy may pull images and run health/smoke checks.
+TimeoutStartSec=900
+Nice=10

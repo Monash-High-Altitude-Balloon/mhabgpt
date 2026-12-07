@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import stat
 import tempfile
-from ctypes import wintypes
 from pathlib import Path
 
 from google.auth.transport.requests import Request
@@ -20,50 +18,12 @@ class AuthenticationError(RuntimeError):
     pass
 
 
-class _DataBlob(ctypes.Structure):
-    _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_byte))]
-
-
-def _blob(data: bytes) -> tuple[_DataBlob, ctypes.Array]:
-    buffer = ctypes.create_string_buffer(data)
-    return _DataBlob(len(data), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_byte))), buffer
-
-
-def _protect_windows(data: bytes) -> bytes:
-    source, source_buffer = _blob(data)
-    output = _DataBlob()
-    description = "MHAB-GPT Google Drive OAuth token"
-    if not ctypes.windll.crypt32.CryptProtectData(
-        ctypes.byref(source), description, None, None, None, 0, ctypes.byref(output)
-    ):
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(output.pbData, output.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(output.pbData)
-        del source_buffer
-
-
-def _unprotect_windows(data: bytes) -> bytes:
-    source, source_buffer = _blob(data)
-    output = _DataBlob()
-    if not ctypes.windll.crypt32.CryptUnprotectData(
-        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(output)
-    ):
-        raise ctypes.WinError()
-    try:
-        return ctypes.string_at(output.pbData, output.cbData)
-    finally:
-        ctypes.windll.kernel32.LocalFree(output.pbData)
-        del source_buffer
-
-
 class TokenStore:
-    """Store OAuth credentials with the strongest portable local protection.
+    """Store OAuth credentials as a mode-0600 file owned by the service user.
 
-    Windows uses DPAPI. POSIX hosts use a root/operator-owned file with mode
-    0600; full-at-rest protection is provided by the encrypted VM disk and
-    encrypted backups, rather than a project-specific cryptographic format.
+    The deployment targets Ubuntu only; full-at-rest protection comes from
+    encrypted host storage and encrypted backups rather than a
+    project-specific cryptographic format.
     """
 
     def __init__(self, path: Path):
@@ -74,10 +34,6 @@ class TokenStore:
 
     def save(self, token_json: str) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        if os.name == "nt":
-            self.path.write_bytes(_protect_windows(token_json.encode("utf-8")))
-            return
-
         try:
             os.chmod(self.path.parent, stat.S_IRWXU)
             descriptor, temporary_name = tempfile.mkstemp(
@@ -101,8 +57,6 @@ class TokenStore:
         if not self.exists():
             raise AuthenticationError("Google Drive has not been authorized")
         try:
-            if os.name == "nt":
-                return _unprotect_windows(self.path.read_bytes()).decode("utf-8")
             mode = stat.S_IMODE(self.path.stat().st_mode)
             if mode & (stat.S_IRWXG | stat.S_IRWXO):
                 raise AuthenticationError(

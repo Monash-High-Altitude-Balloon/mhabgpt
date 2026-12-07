@@ -5,6 +5,46 @@ All notable changes are recorded here. Versions follow
 version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 `VERSION` and have a section below, which becomes the GitHub release notes.
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `slack-bot/`: a Slack front end for MHAB-GPT. It ports the mandatory
+  Drive retrieval pipeline from the retired Open WebUI filter (shortlist,
+  planner file selection, evidence retrieval, fail-closed behavior) and posts
+  answers in-thread, editing one status message through the sidecar's SSE
+  progress phases. Slack Socket Mode keeps the NUC outbound-only.
+- Direct OpenCode Zen model calls (OpenAI-compatible `/chat/completions`,
+  free-tier `*-free` models) with exponential-backoff + jitter retries for
+  429s; planner and answer model IDs and reasoning efforts are configurable.
+- A loopback `/health` endpoint (Socket Mode, sidecar and last-answer status)
+  for the Compose healthcheck.
+- `deploy/secrets/slack-bot.env.example` and a Compose `slack-bot` service.
+- `:main` and immutable `:main-<shortsha>` images published on every merge to
+  `main` by `.github/workflows/publish-main.yml`; a `slack-bot-tests` CI job.
+- `deploy/scripts/auto-deploy.sh` with `mhabgpt-deploy.{service,timer}`
+  systemd units: a poll-merge auto-deploy for the outbound-only DMZ host,
+  with a `.deploy-paused` sentinel and rollback to the last-good images.
+
+### Changed
+
+- Open WebUI is fully retired (service, branding patch, configurator,
+  mandatory filter file, `open-webui` image, `open-webui-data` volume,
+  published port, and Nginx Proxy Manager): the Slack bot is the front end.
+  `deploy/.env` no longer needs the WebUI variables.
+- The answer backend moved from the self-hosted LiteLLM gateway to OpenCode
+  Zen free models; the LiteLLM proxy is sunset for this deployment.
+
+### Removed
+
+- `customizations/` (branding, configurator, and the filter file; the filter
+  logic lives in the bot), `deploy/open-webui.Dockerfile`, and
+  `start-open-webui.bat`.
+- The Windows prototype entirely: `setup-drive-search.bat`,
+  `authorize-drive-search.bat`, `start-drive-search.bat`, and the DPAPI token
+  code path. The project now targets Ubuntu only, and the Drive bot has no
+  Windows behavior to test or document.
+
 ## [0.2.3] - 2026-12-07
 
 ### Security

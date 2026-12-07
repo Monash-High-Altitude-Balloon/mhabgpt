@@ -1,139 +1,154 @@
-# Ubuntu server deployment
+# Slack host deployment (MHAB NUC)
 
 ## Supported topology
 
-Use one Ubuntu Server 24.04 LTS VM on either Proxmox or ESXi. The other host is
-the preferred staging location. The initial production size is 4 vCPU, 8 GiB
-RAM, and 60-100 GiB of virtual disk. Keep SQLite on the VM's block device, not
-an SMB or NFS mount.
+The production-class host is the **MHAB NUC** (`business-dmz` in the pve-dev
+fleet): Ubuntu 24.04, Docker Engine plus the Compose plugin, static
+`10.70.0.10/24` in the home rack's DMZ (VLAN 70). The DMZ firewall posture is
+the defining constraint:
+
+- `dmz` zone `input=DROP`, `forward=DROP` except `dmz→wan`;
+- `dmz_no_private` silently drops RFC1918/CGNAT destinations, so the rack
+  LiteLLM host is unreachable from the DMZ;
+- zero inbound forwarding targets the DMZ, and the rack Tailscale advertises
+  only its own range — MHAB reaches the NUC over their own tailnet.
+
+Consequence: **only outbound connections to public addresses on 443 work**.
+The stack publishes no ports and terminates no TLS; the bot reaches Slack
+through an outbound Socket Mode WSS; deploys poll GitHub instead of receiving
+webhooks.
 
 ```text
-Internet -> Nginx Proxy Manager -> VM:3000 -> Open WebUI:8080
-                                               |
-                                               `-> drive-search:8091 -> Google Drive API
+Internet (outbound 443 only)
+  slack.com     Socket Mode WSS + Web API
+  opencode.ai   OpenCode Zen chat completions
+  *.googleapis.com  Drive API
+  github.com    git fetch (poll)
+  ghcr.io       image pull (plus *.blob.core.windows.net redirects)
 ```
 
-Only the Open WebUI port is published. Port 8091 exists only on the Compose
-network. That network is unpublished but still permits outbound access because
-the sidecar needs Google APIs.
+## One-time NUC preparation (operator on MHAB's tailnet)
 
-## One-time VM preparation
+The NUC is not directly reachable from the rack workspace; maintenance flows
+through GitHub and, for one-time setup, MHAB's tailnet SSH.
 
-1. Install current Ubuntu security updates and Docker Engine plus the Compose
-   plugin from Docker's supported repository.
-2. Create a non-root deployment operator with SSH-key access and Docker access.
-3. Clone the repository to `/opt/mhabgpt`.
-4. Copy `deploy/.env.example` to `deploy/.env`.
-5. Copy `deploy/secrets/drive-search.env.example` to
-   `deploy/secrets/drive-search.env`.
-6. Put the Google Desktop OAuth client JSON at
-   `deploy/secrets/google-oauth-client.json`.
-7. Set both environment files to mode `0600` and the secrets directory to
-   `0700`.
-8. Fill every placeholder. Generate independent random values for
-   `WEBUI_SECRET_KEY` and `MHAB_DRIVE_SERVICE_TOKEN`.
+1. Confirm/close the pve-dev VLAN 70 device-side acceptance matrix so the DMZ
+   posture is formally APPLIED.
+2. Install current Ubuntu 24.04 updates, Docker Engine and the Compose plugin
+   from Docker's supported repository. There are no host snapshots here: the
+   named-volume backups from `scripts/backup.sh` are the restore story.
+3. Clone the repository to `/opt/mhabgpt` on `main`.
+4. Copy `deploy/.env.example` to `deploy/.env`; copy both
+   `deploy/secrets/*.example` files; put the Google Desktop OAuth client JSON
+   at `deploy/secrets/google-oauth-client.json`.
+5. Set `chmod 600` on the three env files and `chmod 700` on `secrets/`.
+6. Fill every placeholder. Generate an independent random value for
+   `MHAB_DRIVE_SERVICE_TOKEN` and repeat the same value in both
+   `drive-search.env` and `slack-bot.env` (test phase).
+7. Create a **read-only GHCR token** (fine-grained, this repository,
+   `Contents: read` + `Packages: read`) and `docker login ghcr.io` with it.
 
 Never send these files through Git, issue attachments, chat, or CI logs.
 
-## Build and first start
+## Slack app prerequisites
 
-For a staging build directly from the checked-out source:
+Owner provides both tokens:
 
-```bash
-cd /opt/mhabgpt/deploy
-chmod +x scripts/*.sh
-./scripts/build-local.sh
-```
+- bot token `xoxb-…` with scopes `app_mentions:read`, `chat:write`,
+  `channels:history` (plus `groups:history` for private channels),
+  `im:history`, `im:write`;
+- app-level token `xapp-…` with `connections:write`;
+- subscribed bot events: `app_mention`, `message.im`;
+- **Socket Mode enabled**; the app invited to every allowlisted channel.
 
-Leave `ENABLE_SIGNUP=true` only while the service is private. Open the VM port
-from an administrator workstation, create the first Open WebUI account, and
-confirm it became an administrator. Then set `ENABLE_SIGNUP=false` and apply:
-
-```bash
-docker compose up -d open-webui
-```
-
-Do not expose the public hostname until the administrator exists and signup is
-disabled.
-
-## Authorize Google Drive on a headless VM
-
-Create an SSH tunnel from the administrator workstation:
-
-```bash
-ssh -L 8765:127.0.0.1:8765 operator@server
-```
-
-Inside that SSH session, run:
+## First start on the NUC
 
 ```bash
 cd /opt/mhabgpt/deploy
-docker compose run --rm -p 127.0.0.1:8765:8765 drive-search \
-  python -m mhab_drive_search authorize --headless \
-  --oauth-host 0.0.0.0 --oauth-port 8765
-```
-
-Open the printed Google URL on the workstation, use the approved account, and
-accept only `drive.readonly`. The localhost redirect crosses the SSH tunnel to
-the temporary container. The refresh token is written to the named state
-volume with owner-only permissions. Verify it:
-
-```bash
-docker compose run --rm drive-search python -m mhab_drive_search verify
+./scripts/preflight.sh
 docker compose up -d drive-search
 ```
 
-## Install the mandatory filter and model preset
-
-Stop Open WebUI before the one-shot database configuration:
+Authorize Google Drive headlessly over an SSH tunnel from the admin
+workstation (`ssh -L 8765:127.0.0.1:8765 operator@10.70.0.10`):
 
 ```bash
-docker compose stop open-webui
-docker compose --profile tools run --rm configure
-docker compose up -d open-webui
+docker compose run --rm -p 127.0.0.1:8765:8765 drive-search \
+  python -m mhab_drive_search authorize --headless \
+  --oauth-host 0.0.0.0 --oauth-port 8765
+docker compose run --rm drive-search python -m mhab_drive_search verify
+```
+
+Then start the whole stack and smoke it:
+
+```bash
+docker compose up -d
 ./scripts/smoke-test.sh
 ```
 
-The command is idempotent. Run it again after changing the filter or upgrading
-Open WebUI, while Open WebUI is stopped.
+Mention the bot in an allowlisted Slack channel with a known nested Drive
+document question and confirm the cited in-thread answer. There is no signup,
+administrator account, or NPM configuration to do: those died with Open WebUI.
 
-## Nginx Proxy Manager
+## Merge-deploy runbook (poll-merge)
 
-Create one proxy host with:
+`.github/workflows/publish-main.yml` publishes `:main` and immutable
+`:main-<shortsha>` images for both services on every merge to `main`.
+`deploy/scripts/auto-deploy.sh`, driven by the `mhabgpt-deploy.timer` systemd
+unit (≈ every 2 minutes, `flock` non-blocking), performs each tick:
 
-- domain equal to `WEBUI_URL` and `CORS_ALLOW_ORIGIN`;
-- scheme `http` and the VM LAN address/port 3000 as the forward target;
-- WebSocket support enabled;
-- a valid certificate, Force SSL, and HTTP/2 at the public edge;
-- no caching of authentication or API routes.
+1. Exit 0 immediately if `deploy/.deploy-paused` exists (maintenance
+   sentinel: `touch` to pause, `rm` to resume).
+2. `git fetch origin main`; exit 0 when `origin/main` equals the recorded
+   `deployed_sha` in `deploy/.deploy-state`.
+3. Fast-forward the local checkout and run `scripts/preflight.sh`.
+4. Export `IMAGE_TAG=main-<shortsha>` (shell env wins over `.env`, which
+   stays admin-owned) and `docker compose pull`. A not-yet-published tag
+   retries on later ticks; after five consecutive misses the journal logs a
+   loud error (the publish workflow probably failed).
+5. `docker compose up -d --remove-orphans`, wait for both healthchecks, then
+   `scripts/smoke-test.sh`.
+6. Success: record the new SHA and `RepoDigests` in `.deploy-state`.
+   Failure: stop, revert `IMAGE_TAG` to the last-good SHA, `up -d`, exit 1
+   (visible in `journalctl -u mhabgpt-deploy`).
 
-Advanced configuration:
+Install the units once (documented operator step):
 
-```nginx
-proxy_buffering off;
-proxy_cache off;
-proxy_read_timeout 1800;
-proxy_send_timeout 1800;
-proxy_connect_timeout 1800;
+```bash
+sudo cp /opt/mhabgpt/deploy/systemd/mhabgpt-deploy.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now mhabgpt-deploy.timer
 ```
 
-If NPM is on another host, set `WEBUI_BIND_ADDRESS` to the VM's LAN address and
-firewall port 3000 so only the NPM host can reach it. Management remains on
-SSH/VPN. Never expose port 8091 or the Docker API.
+Verify the timer fires, finds no change, and exits 0:
+`systemctl list-timers mhabgpt-deploy.timer` and
+`journalctl -u mhabgpt-deploy -n 20`.
 
-## Acceptance before public cutover
+Branch protection on `main` (CI checks required before merge) is the human +
+CI gate the poller relies on; every origin/main HEAD should be deployable.
 
-- Login and logout work through the public hostname.
-- Signup is disabled.
-- `/health` is healthy and streaming responses work through NPM.
-- MHAB-GPT is present and performs retrieval on every request.
-- A known nested Drive document is found with its title, date, and URL.
-- An accessible file outside the configured root is not returned.
-- Stopping the sidecar causes MHAB-GPT to fail closed.
-- Backup and restore have been exercised on staging.
+## Acceptance before declaring the test phase live
 
-The official upstream references are the Open WebUI documentation for
-[updating](https://docs.openwebui.com/getting-started/updating/),
-[hardening](https://docs.openwebui.com/getting-started/advanced-topics/hardening/),
-[scaling](https://docs.openwebui.com/getting-started/advanced-topics/scaling/),
-and [Nginx/NPM](https://docs.openwebui.com/reference/https/nginx/).
+- @mention in an allowlisted channel answers in-thread with Drive
+  title/date/URL citations for a known nested document.
+- The same question is answerable in a DM; non-allowlisted channels are
+  silent (or reply politely, per `SLACK_NON_ALLOWED_BEHAVIOR`).
+- A file outside the fixed root (readable by the account) is never returned.
+- `docker compose stop drive-search` → the next mention gets a visible
+  fail-closed error, never a memory answer; the sidecar shows `unhealthy`.
+- Restarting the bot container reconnects Socket Mode with no Drive
+  re-authorization.
+- A merged test PR reaches the running stack within ~5 minutes with no manual
+  action; `touch deploy/.deploy-paused` idles the poller.
+- A Zen 429 storm produces retries plus a friendly error message, and the
+  bot log shows the retry count.
+
+## Migration notes from the Open WebUI host
+
+- No Drive re-authorization when starting fresh volumes on the NUC (the
+  Windows DPAPI token never moved to Linux anyway).
+- The `open-webui-data` volume becomes cold data: stop referencing it in
+  Compose, keep it for one release, then `docker volume rm` after the owner
+  confirms the Slack-only flow.
+- The bot is stateless: container restart loses nothing because thread
+  history is fetched from Slack per request.

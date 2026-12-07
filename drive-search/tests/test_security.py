@@ -1,10 +1,9 @@
-import os
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from mhab_drive_search.auth import TokenStore, _protect_windows, _unprotect_windows
+from mhab_drive_search.auth import TokenStore
 from mhab_drive_search.schemas import RetrieveRequest
 from mhab_drive_search.settings import Settings
 
@@ -31,18 +30,14 @@ def test_drive_adapter_contains_no_mutating_api_calls():
         assert forbidden not in source
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows DPAPI test")
-def test_dpapi_token_encryption_round_trip():
-    plaintext = b"oauth-token-material-that-must-not-be-plain"
-    encrypted = _protect_windows(plaintext)
-
-    assert encrypted != plaintext
-    assert plaintext not in encrypted
-    assert _unprotect_windows(encrypted) == plaintext
+def test_source_contains_no_platform_specific_token_protection():
+    auth_source = (
+        Path(__file__).resolve().parents[1] / "src" / "mhab_drive_search" / "auth.py"
+    ).read_text(encoding="utf-8")
+    assert "ctypes" not in auth_source  # Ubuntu-only deployment; no DPAPI path
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions test")
-def test_posix_token_store_uses_owner_only_permissions(tmp_path):
+def test_token_store_uses_owner_only_permissions(tmp_path):
     token_path = tmp_path / "secrets" / "google-token.json"
     store = TokenStore(token_path)
 

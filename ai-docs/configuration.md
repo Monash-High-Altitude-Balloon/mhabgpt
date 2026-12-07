@@ -1,59 +1,85 @@
 # Configuration reference
 
-MHAB-GPT has two supported runtime modes. The Windows prototype uses the batch
-launchers and private files beneath `backend/`. The Ubuntu deployment uses
-Docker Compose and private files copied from the examples under `deploy/`.
-Values shown in tracked example files are placeholders or non-secret defaults.
+MHAB-GPT has two supported runtime modes. The Slack deployment uses Docker
+Compose and private files copied from the examples under `deploy/`. The
+Windows prototype runs the Drive sidecar only, through the batch launchers and
+private files beneath `backend/`. Values shown in tracked example files are
+placeholders or non-secret defaults.
 
 ## Configuration ownership
 
-| Concern | Windows prototype | Ubuntu server |
+| Concern | Slack deployment (Compose) | Windows prototype (sidecar only) |
 | --- | --- | --- |
-| Open WebUI runtime | `start-open-webui.bat` | `deploy/.env` and `deploy/compose.yaml` |
-| Drive settings | `backend/shared/secrets/drive-search/config.env` | `deploy/secrets/drive-search.env` |
-| Google OAuth client | Path named by Drive settings | `deploy/secrets/google-oauth-client.json` |
-| Google OAuth token | `backend/shared/secrets/drive-search/google-token.dpapi` | `drive-search-state` named volume |
-| Open WebUI state | `backend/shared/data/` | `open-webui-data` named volume |
-| Drive metadata | `backend/shared/cache/drive-search/metadata.sqlite3` | `drive-search-cache` named volume |
+| Image selection | `deploy/.env` (`IMAGE_*`) | batch launchers (local build) |
+| Slack and Zen settings | `deploy/secrets/slack-bot.env` | not applicable |
+| Drive settings | `deploy/secrets/drive-search.env` | `backend/shared/secrets/drive-search/config.env` |
+| Google OAuth client | `deploy/secrets/google-oauth-client.json` | path named by Drive settings |
+| Google OAuth token | `drive-search-state` named volume | `backend/shared/secrets/drive-search/google-token.dpapi` |
+| Drive metadata | `drive-search-cache` named volume | `backend/shared/cache/drive-search/metadata.sqlite3` |
 
 Do not copy a Windows DPAPI token to Linux. Authorize the server separately.
 
 ## Compose deployment variables
 
 Copy `deploy/.env.example` to `deploy/.env`. The live file is ignored by Git
-and must be mode `0600` on Linux.
+and must be mode `0600` on Linux. The poll-merge auto-deployer overrides
+`IMAGE_TAG` through the process environment and never rewrites this file.
 
 | Variable | Required/default | Purpose |
 | --- | --- | --- |
 | `COMPOSE_PROJECT_NAME` | `mhabgpt` | Stable Compose project and volume prefix |
-| `OPEN_WEBUI_VERSION` | `v0.11.4` | Exact upstream image used for a local build |
 | `IMAGE_REGISTRY` | `ghcr.io` | Container registry |
 | `IMAGE_NAMESPACE` | required | GitHub owner or organisation containing private images |
-| `IMAGE_TAG` | `local` | Immutable release tag in production |
-| `WEBUI_BIND_ADDRESS` | `127.0.0.1` | Host interface publishing Open WebUI |
-| `WEBUI_HOST_PORT` | `3000` | Host port forwarded to container port 8080 |
-| `WEBUI_URL` | required | Canonical external HTTPS URL |
-| `CORS_ALLOW_ORIGIN` | required | Allowed browser origin; normally equal to `WEBUI_URL` |
-| `WEBUI_SECRET_KEY` | required | Stable random session and valve-encryption key |
-| `ENABLE_SIGNUP` | `false` in normal use | Temporary first-administrator bootstrap switch |
-| `MHAB_BASE_MODEL_ID` | project default | Existing Open WebUI model connection wrapped by `MHAB-GPT` |
+| `IMAGE_TAG` | `local` | Release tag in production; the poller exports `main-<shortsha>` |
 
-Changing `WEBUI_SECRET_KEY` can invalidate sessions and encrypted configuration.
-Back it up with the application state and rotate it only as a planned incident
-or migration operation.
+## Slack bot variables
+
+Copy `deploy/secrets/slack-bot.env.example` to `deploy/secrets/slack-bot.env`
+(mode `0600`). All values are read from the environment; there is no config
+file. The bot refuses to start with an empty Slack token, Drive service token,
+or OpenCode key.
+
+| Variable | Default/constraint | Purpose |
+| --- | --- | --- |
+| `SLACK_BOT_TOKEN` | required; `xoxb-` | Bot token (Socket Mode app) |
+| `SLACK_APP_TOKEN` | required; `xapp-` | App-level token with `connections:write` |
+| `OPENCODE_API_KEY` | required | OpenCode Zen API key |
+| `SLACK_PLANNER_MODEL` | `mimo-v2.6-flash-free` | Zen model for file selection |
+| `SLACK_ANSWER_MODEL` | `mimo-v2.6-flash-free` | Zen model for the grounded answer |
+| `MHAB_DRIVE_SERVICE_URL` | `http://drive-search:8091`; loopback/Compose host | Sidecar endpoint (never a public host) |
+| `MHAB_DRIVE_SERVICE_TOKEN` | required; matches the sidecar | Bearer credential to the sidecar |
+| `MHAB_DRIVE_TIMEOUT_SECONDS` | `120`; 5-180 | Sidecar call timeout |
+| `SLACK_ALLOWED_CHANNEL_IDS` | empty (test phase) | Comma-separated `C…` IDs; empty allows all |
+| `SLACK_ALLOWED_USER_IDS` | empty (test phase) | Comma-separated `U…` DM allowlist; empty allows all |
+| `SLACK_NON_ALLOWED_BEHAVIOR` | `silent` | `silent` or `reply` for non-allowlisted channels |
+| `PLANNER_REASONING_EFFORT` | `none` | Reasoning for the file-selection call |
+| `ANSWER_REASONING_EFFORT` | `low` | Reasoning for the grounded answer |
+| `MAX_HISTORY_TOKENS` | `6000`; 1000-24000 | Thread-history budget (estimated tokens) |
+| `CANDIDATE_LIMIT` | `50`; 10-100 | Metadata shortlist size |
+| `MAX_SELECTED_FILES` | `5`; 1-10 | Maximum files the planner may select |
+| `ZEN_BASE_URL` | `https://opencode.ai/zen/v1` | OpenAI-compatible API base |
+| `ZEN_TIMEOUT_SECONDS` | `120`; 5-600 | Per Zen call |
+| `ZEN_MAX_RETRIES` | `5`; 0-12 | Retries for 408/429/5xx |
+| `ZEN_RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base |
+| `ZEN_RETRY_MAX_SECONDS` | `90`; 1-600 | Backoff ceiling |
+| `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
+| `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
+
+Model IDs change on the Zen free tier; a renamed `*-free` id only needs an
+env edit and restart, never a rebuild.
 
 ## Drive sidecar variables
 
 The prefix is `MHAB_DRIVE_`. Pydantic reads process environment first and then
-the private configuration file. Compose supplies the container path overrides
-directly and loads the remaining values from
+the private configuration file (Windows). Compose supplies the container path
+overrides directly and loads the remaining values from
 `deploy/secrets/drive-search.env`.
 
 | Variable | Default/constraint | Purpose |
 | --- | --- | --- |
 | `ROOT_FOLDER_ID` | project root ID | Fixed Drive folder and descendant scope |
 | `CLIENT_SECRETS_PATH` | `google-oauth-client.json` | Desktop OAuth client JSON |
-| `SERVICE_TOKEN` | required; at least 32 characters | Bearer credential between Open WebUI and the sidecar |
+| `SERVICE_TOKEN` | required; at least 32 characters | Bearer credential to the sidecar |
 | `HOST` | `127.0.0.1` | Listener; `0.0.0.0` is allowed only with container mode |
 | `CONTAINER_MODE` | `false` | Explicit guard for an all-interface container bind |
 | `PORT` | `8091`; 1024-65535 | Sidecar port |
@@ -74,47 +100,19 @@ metadata database may contain IDs, names, paths, MIME types, timestamps, sizes,
 links, and the Drive Changes cursor, but never descriptions, document bodies,
 extracted text, passages, chunks, or embeddings.
 
-## Open WebUI filter valves
+## Generated state
 
-`customizations/configure_drive_grounding.py` installs encrypted valves for the
-mandatory filter and creates or updates the `MHAB-GPT` model preset. The
-service URL is constrained to loopback HTTP or the Compose service name; the
-service token comes from the same private Drive configuration. The filter
-defaults to fail closed when retrieval fails.
-
-The relevant configuration-time overrides are:
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `DATA_DIR` | Open WebUI project data path | Database containing functions and model presets |
-| `WEBUI_SECRET_KEY` / `WEBUI_SECRET_KEY_FILE` | runtime-specific | Valve encryption key source |
-| `MHAB_DRIVE_CONFIG_PATH` | project-private config | Service-token source |
-| `MHAB_DRIVE_FILTER_PATH` | tracked filter source | Filter installed into Open WebUI |
-| `MHAB_DRIVE_SERVICE_URL` | `http://127.0.0.1:8091` | Approved sidecar endpoint |
-| `MHAB_BASE_MODEL_ID` | project default | Model used beneath the preset |
-
-Filter valves with code defaults (the configurator keeps these defaults
-unless it sets the valve itself):
-
-| Valve | Default | Purpose |
-| --- | --- | --- |
-| `planner_reasoning_effort` | `none` | Reasoning for the file-selection JSON call; empty uses the model default |
-| `answer_reasoning_effort` | `low` | Reasoning for the grounded answer when the client sends none; empty uses the model default |
-
-Stop Open WebUI before running the configurator directly because it modifies
-the Open WebUI SQLite database.
-
-## Generated cache variables
-
-The Windows launcher redirects `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`,
-`HF_HOME`, `HF_HUB_CACHE`, `SENTENCE_TRANSFORMERS_HOME`, `TORCH_HOME`, and
-`TIKTOKEN_CACHE_DIR` beneath ignored `backend/`. These locations are
-reproducible and are not source or backup boundaries.
+On the Slack host, the two named volumes above are the whole durable state;
+the auto-deploy state (`deploy/.deploy-state`) and the `.deploy-paused`
+sentinel live beside Compose and are gitignored. The Windows launcher
+redirects `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, and the model caches
+beneath ignored `backend/`; those locations are reproducible and are neither
+source nor backup boundaries.
 
 ## Safe change procedure
 
 1. Change the tracked example and this reference together.
 2. Apply the corresponding private value outside Git.
 3. Restart only the affected service.
-4. Run the health and retrieval checks in `operations.md` or `deployment.md`.
+4. Run the health and retrieval checks in `deployment.md`.
 5. Confirm `git status --ignored --short` still shows live secrets as ignored.

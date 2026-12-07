@@ -1,6 +1,7 @@
 # ADR-0001: Project-local uv runtime
 
-- Status: Accepted
+- Status: Historical (the Windows prototype it described was removed in
+  `0.3.0`; `uv` remains the recommended local development workflow)
 - Date: 2026-09-29
 
 ## Context

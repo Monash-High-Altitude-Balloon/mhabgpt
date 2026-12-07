@@ -58,3 +58,23 @@ Official references:
   and is covered by tests.
 - If Open WebUI later supports mandatory, live, folder-scoped Drive retrieval
   without local indexing, replace the adapter rather than extending it.
+
+## Amendment (2026-12-07): Slack bot replaces the Open WebUI filter
+
+Open WebUI was retired (ADR-0006). The mandatory-retrieval extension point is
+now the Slack bot itself, which is still minimal standards-first glue:
+
+- Slack Socket Mode is Slack's documented outbound transport, chosen because
+  the DMZ forbids inbound URLs (this replaced the assessed Events-API
+  alternative, which needs a public HTTPS endpoint).
+- Model calls use OpenCode Zen's documented OpenAI-compatible
+  `/chat/completions`; no proxy or custom protocol sits between bot and model.
+- The bot reuses the sidecar's documented SSE/JSON contract unchanged.
+- The poll-merge deployer (systemd timer + one script +
+  `:main-<shortsha>` tags) is the smallest outbound-only replacement for a
+  webhook-driven deploy; it is a candidate for replacement if GitHub
+  introduces a runner model that can dial out from a DMZ without an inbound
+  hole.
+
+The rules are unchanged: custom code stays a narrow adapter with a documented
+removal path, and retrieval remains mandatory and fail-closed.

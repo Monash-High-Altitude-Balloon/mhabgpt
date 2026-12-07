@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import StreamingResponse
 
+from . import __version__
 from .auth import AuthenticationError, OAuthManager, TokenStore
 from .drive import DriveAccessError
 from .schemas import (
@@ -27,7 +28,7 @@ from .settings import TOKEN_PATH, Settings, get_settings
 app = FastAPI(
     title="MHAB-GPT Google Drive Search",
     description="Live, read-only retrieval from the configured MHAB Google Drive folder.",
-    version="0.1.0",
+    version=__version__,
 )
 bearer = HTTPBearer(auto_error=False)
 

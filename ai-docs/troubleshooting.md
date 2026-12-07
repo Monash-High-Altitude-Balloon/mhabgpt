@@ -1,115 +1,94 @@
 # Troubleshooting
 
-## Port 8080 is already in use
+Ubuntu Slack host unless stated. Commands run from `/opt/mhabgpt/deploy`.
 
-Identify the listener:
+## The bot never answers a mention
 
-```powershell
-$connection = Get-NetTCPConnection -LocalPort 8080 -State Listen
-Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)" |
-    Select-Object ProcessId, ExecutablePath, CommandLine
+1. `docker compose ps` — both services `healthy`?
+2. `docker compose exec -T slack-bot python -c "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=5)))"` —
+   `websocket_connected` true?
+3. Is the app invited to the channel, and is the channel allowlisted (or the
+   allowlist empty)?
+4. Did the event type subscribe `app_mention` and is Socket Mode enabled on
+   the app? A `degraded` health with `websocket_connected=false` plus
+   reconnect errors in `docker compose logs slack-bot` points at egress to
+   `slack.com` or the `xapp-` token.
+
+## A status message appears but no answer arrives
+
+Check `docker compose logs slack-bot`:
+
+- `Zen call failed (HTTP 429 (FreeUsageLimitError)); retry …` — the free-tier
+  limit. Retries are logged; when exhausted the bot posts a friendly error.
+  Raise `ZEN_MAX_RETRIES`/`ZEN_RETRY_MAX_SECONDS` if 429 storms are routine.
+- A Zen HTTP 400 naming the model — the free model id changed upstream; check
+  `GET $ZEN_BASE_URL/models` and update `SLACK_ANSWER_MODEL` /
+  `SLACK_PLANNER_MODEL`.
+- A posted fail-closed error — retrieval failed; see the sidecar next.
+
+## “Drive retrieval failed” in-thread
+
+1. `docker compose ps` shows `drive-search` `unhealthy`? Then read
+   `docker compose logs drive-search`.
+2. Sidecar `/health`:
+   - `configuration_required` — OAuth client JSON or service token missing in
+     `secrets/drive-search.env`.
+   - `authorization_required` — run the headless authorize flow from
+     [deployment.md](deployment.md).
+   - `verification_pending` is normal until the first retrieval succeeds.
+3. A `401 invalid service token` in sidecar logs means
+   `MHAB_DRIVE_SERVICE_TOKEN` differs between `drive-search.env` and
+   `slack-bot.env`.
+
+## Auto-deploy is not updating the stack
+
+```bash
+systemctl list-timers 'mhabgpt-deploy*'
+journalctl -u mhabgpt-deploy --since '-1h' | tail -40
 ```
 
-Do not stop an unknown process. If the executable and command line point into
-this repository's `backend/` directory, first try closing its original console.
-If that console no longer exists, stop only the verified PID:
+- No timer entries: `sudo systemctl enable --now mhabgpt-deploy.timer`.
+- `Paused …` in the journal: `.deploy-paused` still exists.
+- Repeated `not published yet` lines: the publish workflow for the merge is
+  still running or failed; after five ticks the poller logs a loud error.
+- `local main has diverged`: someone committed or checked out on the NUC;
+  reconcile `/opt/mhabgpt` manually.
+- A rollback line: the new SHA failed health/smoke; investigate before the
+  next merge (`deploy-release.sh` style manual redeploy after a fix).
+- Egress failures (`Failed to fetch`, TLS errors): the DMZ must allow
+  outbound 443 to `github.com` and `ghcr.io` (plus
+  `*.blob.core.windows.net` redirects).
 
-```powershell
-Stop-Process -Id <verified-project-pid>
-```
+## Pulls fail with “denied” or “unauthorized”
 
-## Installation fails during a download
+The GHCR credential in the host's Docker config expired or lacks
+`Packages: read`. Re-run `docker login ghcr.io` with the read-only token; it
+lives only in the host's Docker config, never in `.env`.
 
-Transient DNS or package-host errors can interrupt the first install. Run the
-launcher again; `uv` reuses the project-local cache and resumes missing
-downloads. Confirm normal DNS and HTTPS access if repeated retries fail.
+## Drive answers cite the wrong or an old document
 
-## `uv` is not found
+- Retrieval prefers the newest same-folder apparent version; confirm the file
+  is under the fixed root and not trashed.
+- `modifiedTime` proves recency, not approval; older versions appear in
+  notices.
+- The planner is bounded: ask a narrower question, or check notices for
+  “no extractable evidence” rounds.
 
-`uv` is required only when the pinned release or its Python environment is
-missing. Install `uv`, ensure it is on `PATH`, and restart the launcher. An
-already-complete release starts without `uv`.
+## Bot restart loop after an env edit
 
-## Branding patch failed
+`Settings` validation failures exit at startup: a token without its `xoxb-` /
+`xapp-` prefix, a public `MHAB_DRIVE_SERVICE_URL` host, an empty
+`OPENCODE_API_KEY`, or a bad enum. `docker compose logs slack-bot` shows the
+pydantic error naming the variable.
 
-The upstream file layout or branding implementation likely changed. Do not
-silence the check. Compare the target release's `open_webui/env.py` with
-`customizations/apply_branding.py`, update the narrowly scoped patch, and then
-rerun the launcher. Reconfirm the 50-user-or-fewer license exemption before
-altering branding in a newer release.
+## Port 8091/8092 already in use (development workstation)
 
-## Browser still says Open WebUI
+Inside Compose this cannot happen (unpublished). On an Ubuntu workstation
+running both services natively, two checkouts can collide: stop one, or
+override `MHAB_DRIVE_PORT` / `HEALTH_PORT`.
 
-1. Check `(Invoke-RestMethod http://127.0.0.1:8080/api/config).name`.
-2. If it returns `MHAB-GPT`, hard-refresh the browser.
-3. If it returns another value, stop and restart through the launcher and read
-   the branding-patch output.
+## Slack posts “Something went wrong”
 
-## FFmpeg warning
-
-Open WebUI can start and provide normal chat without FFmpeg. Audio conversion
-and some speech workflows may not work until a compatible FFmpeg executable is
-available. Any future FFmpeg installation should remain project-local to retain
-the repository's self-contained design.
-
-## Startup appears stuck on model loading
-
-The first startup downloads the default embedding model and can take several
-minutes. Progress is shown in the console. The cache is stored under
-`backend/shared/cache/`; later starts should reuse it.
-
-## Rebuild a damaged release
-
-Stop the server and preserve `backend/shared/data/`. Move the damaged version
-directory out of `backend/releases/`, then rerun the launcher so it creates a
-clean environment. Do not delete or replace shared data as part of an
-application-environment rebuild.
-
-## Drive sidecar reports `configuration_required`
-
-Run the sidecar setup and configuration commands from the
-[Google Drive search guide](integrations/google-drive-search.md). Confirm that
-`MHAB_DRIVE_CLIENT_SECRETS_PATH` is a full path to a Desktop OAuth client JSON
-and that the generated service token remains at least 32 characters long.
-
-## Drive sidecar reports `authorization_required`
-
-Run `authorize-drive-search.bat` as the same Windows account that operates
-MHAB-GPT. Sign into the personal Google account that can view the target folder.
-If Google shows any permission beyond viewing/downloading Drive files, cancel
-and inspect the OAuth client and requested scope before continuing.
-
-## OAuth works and then expires repeatedly
-
-An external Google OAuth consent application left in Testing status can issue
-short-lived refresh authorization. Review the Google Cloud consent-screen
-publication requirements. Do not solve this by granting a broader Drive scope.
-
-## Drive retrieval returns no results
-
-- Confirm the file is beneath the configured root, including through normal
-  nested folders rather than only a separate shortcut.
-- Confirm the authorizing personal account can open the file.
-- Search for words that actually occur in its name or indexed text; the first
-  implementation is lexical rather than semantic.
-- Check whether the file is an image or scanned PDF requiring OCR.
-- Check the sidecar console for download restrictions or unsupported formats.
-
-## MHAB-GPT reports mandatory retrieval failed
-
-The normal Open WebUI launcher starts the sidecar automatically. Check:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8091/health
-```
-
-If the sidecar is absent, close and restart `start-open-webui.bat`. The launcher
-reapplies the encrypted valves from the private configuration. Keep
-`fail_closed` enabled; disabling it can allow answers that look grounded when
-no Drive search occurred.
-
-## Port 8091 is already in use
-
-Use the same safe PID-identification procedure described for port 8080, but
-substitute port `8091`. Stop a process only after verifying that its executable
-and command line belong to this repository.
+An unexpected error inside the handler; the traceback is in
+`docker compose logs slack-bot`. The thread lock releases either way, so the
+next mention works normally.

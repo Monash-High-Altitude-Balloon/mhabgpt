@@ -20,7 +20,7 @@ def init_config() -> None:
         [
             "# MHAB-GPT Drive search runtime configuration. Keep this file private.",
             "MHAB_DRIVE_ROOT_FOLDER_ID=replace-with-fixed-google-drive-folder-id",
-            r"MHAB_DRIVE_CLIENT_SECRETS_PATH=C:\replace\with\google-oauth-client.json",
+            "MHAB_DRIVE_CLIENT_SECRETS_PATH=/replace/with/google-oauth-client.json",
             f"MHAB_DRIVE_SERVICE_TOKEN={token}",
             "MHAB_DRIVE_HOST=127.0.0.1",
             "MHAB_DRIVE_CONTAINER_MODE=false",
@@ -45,8 +45,7 @@ def authorize(*, headless: bool = False, host: str = "127.0.0.1", port: int = 0)
     settings = get_settings()
     manager = OAuthManager(settings.client_secrets_path, TokenStore(TOKEN_PATH))
     manager.authorize(open_browser=not headless, host=host, port=port)
-    protection = "DPAPI-encrypted" if __import__("os").name == "nt" else "mode-0600"
-    print(f"Saved a {protection} read-only OAuth token at {TOKEN_PATH}")
+    print(f"Saved a mode-0600 read-only OAuth token at {TOKEN_PATH}")
 
 
 def verify() -> None:

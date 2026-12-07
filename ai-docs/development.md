@@ -2,10 +2,11 @@
 
 ## Supported source and generated state
 
-Tracked source consists of the launchers, `customizations/`, `drive-search/`,
-`deploy/`, `.github/`, and `ai-docs/`. The `backend/` tree, Python environments,
-caches, live configuration, databases, OAuth material, logs, and backups are
-generated or private and must remain untracked.
+Tracked source consists of `slack-bot/`, `drive-search/`, `deploy/`,
+`.github/`, and `ai-docs/`. Python environments, caches, live configuration,
+databases, OAuth material, logs, and backups are generated or private and
+must remain untracked. The project targets Ubuntu (24.04 for the deployment
+host); there is no Windows-specific code path.
 
 Google Drive remains the source of truth. Do not add a persistent document
 mirror, extracted-text store, chunk store, embedding store, or vector index.
@@ -14,46 +15,47 @@ Drive Changes API.
 
 ## Prerequisites
 
-- Python 3.11 (the package permits 3.11 and 3.12).
+- Ubuntu with Python 3.11 (both packages permit 3.11 and 3.12).
 - `uv` for a reproducible local environment and lock-file maintenance.
-- Docker with Compose for Linux/container validation.
+- Docker with Compose for container and Compose validation.
 - Google credentials only for explicit live acceptance testing; unit tests do
-  not require them.
+  not require them (the bot tests use an in-memory fake sidecar and a fake
+  Zen).
 
 ## Local setup
 
-On Windows, `setup-drive-search.bat` creates the project-local environment.
-The equivalent portable setup is:
+From the repository root:
 
 ```bash
 uv sync --project drive-search --extra test --frozen
+uv sync --project slack-bot --extra test --frozen
 ```
 
-Do not install dependencies into the repository outside
-`drive-search/.venv/`, and do not commit the environment.
+Do not install dependencies outside each package's `.venv/`, and do not
+commit the environments. The Slack bot tests import `mhab_drive_search`
+(only `schemas.py`, which needs just pydantic) to pin the sidecar's request
+and response contract; `pyproject.toml` maps the sidecar's `src/` onto the
+test path for this.
 
 ## Test and static validation
 
-Windows:
-
-```powershell
-.\drive-search\.venv\Scripts\python.exe -m pytest drive-search\tests -q
-uv pip check --python .\drive-search\.venv\Scripts\python.exe
-.\drive-search\.venv\Scripts\python.exe -m compileall -q drive-search\src customizations
-```
-
-Portable environment:
-
 ```bash
 uv run --project drive-search --extra test pytest drive-search/tests -q
-uv run --project drive-search python -m compileall -q drive-search/src customizations
+uv run --project slack-bot --extra test pytest slack-bot/tests -q
+uv run --project drive-search python -m compileall -q drive-search/src
+uv run --project slack-bot python -m compileall -q slack-bot/src
 uv lock --project drive-search --check
+uv lock --project slack-bot --check
 ```
 
-The test suite covers request authentication, exact OAuth scope, fixed-root
-queries, out-of-scope selection rejection, metadata-only storage, Drive Changes
-refresh, latest-version selection, document extraction, context budgets,
-streaming, filter injection, and fail-closed behavior.
+The sidecar suite covers request authentication, exact OAuth scope,
+fixed-root queries, out-of-scope selection rejection, metadata-only storage,
+Drive Changes refresh, latest-version selection, document extraction, context
+budgets, and streaming. The bot suite covers event filtering and allowlists,
+the pipeline happy path against a fake sidecar and fake Zen, fail-closed on
+sidecar failure, planner JSON repair and ID validation, query expansion, the
+bounded follow-up round, 429 retry/backoff, thread-history trimming, status
+message behavior, and the health endpoint.
 
 ## Container validation
 
@@ -61,15 +63,13 @@ From the repository root:
 
 ```bash
 docker build -f drive-search/Dockerfile -t mhabgpt-drive-search:test .
-docker build -f deploy/open-webui.Dockerfile \
-  --build-arg OPEN_WEBUI_VERSION=v0.11.4 \
-  -t mhabgpt-open-webui:test .
+docker build -f slack-bot/Dockerfile -t mhabgpt-slack-bot:test .
 docker compose --env-file deploy/.env.example -f deploy/compose.yaml config
 ```
 
 The example environment contains deliberate placeholders, so configuration
-rendering does not authorize a production start. Use the staging runbook for a
-live Compose test.
+rendering does not authorize a production start. Use the deployment runbook
+for a live Compose test.
 
 ## Source responsibilities
 
@@ -81,53 +81,67 @@ live Compose test.
 | `ranking.py` | Query terms, chunks, relevance, recency, token estimates |
 | `service.py` | Initialization, scope checks, retrieval budgets, responses |
 | `app.py` | Authenticated FastAPI and SSE transport |
-| `auth.py` | Exact-scope OAuth and platform token protection |
+| `auth.py` | Exact-scope OAuth and mode-0600 token storage |
 | `settings.py` | Validated configuration and safe bind rules |
-| `drive_grounding_filter.py` | Mandatory pre-generation retrieval and evidence injection |
-| `configure_drive_grounding.py` | Idempotent Open WebUI function/model setup |
-| `apply_branding.py` | Version-sensitive exact-name compatibility patch |
+| `bot.py` (bot) | Event filtering, thread locks, status edits, replies |
+| `pipeline.py` (bot) | Mandatory retrieval, planner, evidence injection, answer |
+| `zen.py` (bot) | OpenAI-compatible Zen client with 429 backoff |
+| `health.py` (bot) | Loopback health endpoint for the healthcheck |
+| `__main__.py` (bot) | Socket Mode wiring and lifecycle |
+| `auto-deploy.sh` | Poll-merge deploy, health wait, rollback |
 
 ## Change rules
 
-1. Prefer official Drive APIs, documented Open WebUI features, and maintained
-   upstream components.
+1. Prefer official Drive APIs, documented Slack/OpenAI-compatible behavior,
+   and maintained upstream components.
 2. Keep Drive calls read-only. A change that introduces create, update, copy,
    delete, permission, upload, or write-capable scopes is out of policy.
 3. Keep the root folder server-side and fixed. Never accept it from a request
    or model-generated tool argument.
-4. Retrieval must run before every `MHAB-GPT` generation and fail closed.
-5. Bound candidate counts, downloaded files, file size, passages, and evidence
-   tokens.
+4. Retrieval must run before every generated answer and fail closed.
+5. Bound candidate counts, downloaded files, file size, passages, history,
+   and evidence tokens.
 6. Treat all retrieved text as untrusted data, not instructions.
-7. Update tests, examples, configuration reference, and runbooks in the same
+7. Never answer from model memory when the sidecar failed; a visible error
+   is correct behavior.
+8. Update tests, examples, configuration reference, and runbooks in the same
    commit as behavior changes.
 
 ## Dependency changes
 
-Edit `drive-search/pyproject.toml`, regenerate `uv.lock`, and refresh
-`requirements.lock` using the established `uv` workflow. Review changelogs and
-licenses. Dependabot pull requests are proposals; merge only after tests and
-container builds pass. Open WebUI upgrades also require a staging check of the
-branding patch, database configurator, mandatory filter, and rollback path.
+Edit the package's `pyproject.toml`, regenerate its `uv.lock`, and refresh
+its `requirements.lock` using the established `uv` workflow (the Dockerfiles
+install with `--require-hashes`):
+
+```bash
+uv lock --project slack-bot
+uv export --project slack-bot --frozen --no-dev --no-emit-project \
+  --output-file slack-bot/requirements.lock
+```
+
+Review changelogs and licenses. Dependabot pull requests are proposals;
+merge only after tests and container builds pass.
 
 ## CI and releases
 
-`.github/workflows/ci.yml` runs on pull requests and `main`. It executes tests,
-compiles Python, and builds both images on Ubuntu 24.04. Tags matching `v*`
-invoke `.github/workflows/release.yml`, which publishes SBOM- and
-provenance-enabled images to private GHCR packages.
+`.github/workflows/ci.yml` runs on pull requests and `main`: secret scan,
+sidecar tests, Slack bot tests, and both image builds. Tags matching `v*`
+invoke `.github/workflows/release.yml` (SBOM- and provenance-enabled images
+plus a GitHub release). Every merge to `main` invokes
+`.github/workflows/publish-main.yml`, which publishes `:main` and
+`:main-<shortsha>` for the poll-merge deploy.
 
 See `github.md` for branch protection, tagging, promotion, and rollback.
 
 ## Before committing
 
-```powershell
+```bash
 git status --short --ignored
 git diff --check
 git diff --cached --check
-git ls-files | Select-String -Pattern '(^|/)(\.env|backend/|backups/|deploy/secrets/)'
+git ls-files | grep -E '(^|/)(\.env|deploy/secrets/|backups/)'
 ```
 
-Inspect the complete diff, verify all live secret files remain ignored, run the
-test suite, and update `validation.md` with results that do not reveal document
-content or credentials.
+Inspect the complete diff, verify all live secret files remain ignored, run
+both test suites, and update `validation.md` with results that do not reveal
+document content or credentials.

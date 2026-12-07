@@ -23,7 +23,7 @@ project_name="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env | tail -n 1)"
 project_name="${project_name:-mhabgpt}"
 
 docker compose down
-for volume_suffix in open-webui-data drive-search-state drive-search-cache; do
+for volume_suffix in drive-search-state drive-search-cache; do
   archive="$source_dir/${volume_suffix}.tar.gz"
   volume_name="${project_name}_${volume_suffix}"
   docker volume create "$volume_name" >/dev/null
