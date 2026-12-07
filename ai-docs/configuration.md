@@ -36,16 +36,19 @@ and must be mode `0600` on Linux. The poll-merge auto-deployer overrides
 
 Copy `deploy/secrets/slack-bot.env.example` to `deploy/secrets/slack-bot.env`
 (mode `0600`). All values are read from the environment; there is no config
-file. The bot refuses to start with an empty Slack token, Drive service token,
-or OpenCode key.
+file. The bot refuses to start with an empty Slack token or Drive service
+token; the OpenCode key is required only for `MODEL_BACKEND=http`.
 
 | Variable | Default/constraint | Purpose |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | required; `xoxb-` | Bot token (Socket Mode app) |
 | `SLACK_APP_TOKEN` | required; `xapp-` | App-level token with `connections:write` |
-| `OPENCODE_API_KEY` | required | OpenCode Zen API key |
-| `SLACK_PLANNER_MODEL` | `mimo-v2.6-flash-free` | Zen model for file selection |
-| `SLACK_ANSWER_MODEL` | `mimo-v2.6-flash-free` | Zen model for the grounded answer |
+| `MODEL_BACKEND` | `cli` | `cli` (bundled OpenCode CLI, keyless free tier) or `http` (direct Zen API) |
+| `OPENCODE_API_KEY` | required only for `http` | OpenCode Zen API key |
+| `OPENCODE_SERVER_URL` | `http://127.0.0.1:4096` | Loopback `opencode serve` for the CLI backend |
+| `OPENCODE_AGENT` | `mhab-chat` | No-tools chat agent shipped in the bot image |
+| `SLACK_PLANNER_MODEL` | `mimo-v2.6-flash-free` | Model for file selection (bare or `opencode/…` id) |
+| `SLACK_ANSWER_MODEL` | `mimo-v2.6-flash-free` | Model for the grounded answer |
 | `MHAB_DRIVE_SERVICE_URL` | `http://drive-search:8091`; loopback/Compose host | Sidecar endpoint (never a public host) |
 | `MHAB_DRIVE_SERVICE_TOKEN` | required; matches the sidecar | Bearer credential to the sidecar |
 | `MHAB_DRIVE_TIMEOUT_SECONDS` | `120`; 5-180 | Sidecar call timeout |

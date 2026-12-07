@@ -18,12 +18,18 @@ Ubuntu Slack host unless stated. Commands run from `/opt/mhabgpt/deploy`.
 
 Check `docker compose logs slack-bot`:
 
-- `Zen call failed (HTTP 429 (FreeUsageLimitError)); retry …` — the free-tier
-  limit. Retries are logged; when exhausted the bot posts a friendly error.
-  Raise `ZEN_MAX_RETRIES`/`ZEN_RETRY_MAX_SECONDS` if 429 storms are routine.
-- A Zen HTTP 400 naming the model — the free model id changed upstream; check
-  `GET $ZEN_BASE_URL/models` and update `SLACK_ANSWER_MODEL` /
-  `SLACK_PLANNER_MODEL`.
+- `OpenCode CLI call failed (provider.free-limit …); retry …` (or the Zen
+  equivalent `Zen call failed (HTTP 429 (FreeUsageLimitError))`) — the
+  free-tier limit. Retries are logged; when exhausted the bot posts a
+  friendly error. Raise `ZEN_MAX_RETRIES`/`ZEN_RETRY_MAX_SECONDS` if limit
+  storms are routine, or set `MODEL_BACKEND=http` to use a Zen key instead.
+- `OpenCode CLI server did not become ready` at bot startup — the in-container
+  `opencode serve` child failed; check the container has outbound 443 to
+  `opencode.ai` and enough memory (the binary is large).
+- A Zen HTTP 400 (or CLI `provider.no-route` error) naming the model — the
+  free model id changed upstream; check `docker compose exec slack-bot
+  opencode models | grep -- -free` (or `GET $ZEN_BASE_URL/models` on the
+  `http` backend) and update `SLACK_ANSWER_MODEL` / `SLACK_PLANNER_MODEL`.
 - A posted fail-closed error — retrieval failed; see the sidecar next.
 
 ## “Drive retrieval failed” in-thread

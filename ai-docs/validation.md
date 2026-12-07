@@ -9,7 +9,7 @@ on an Ubuntu workspace (no Docker available locally):
 | Check | Result |
 | --- | --- |
 | Sidecar suite | 41 passed (`pytest drive-search/tests -q`) |
-| Slack bot suite | 38 passed (`pytest slack-bot/tests -q`) — event filters, pipeline with fake sidecar/Zen, fail-closed 5xx, planner JSON repair, 429 backoff, history trimming, health endpoint |
+| Slack bot suite | 52 passed (`pytest slack-bot/tests -q`) — event filters, pipeline with fake sidecar/Zen, fail-closed 5xx, planner JSON repair, 429 backoff, history trimming, health endpoint, CLI backend (command shape, prompt rendering, output parsing, retry/fail-closed, serve lifecycle) |
 | Contract pin | Bot tests validate fake payloads against `mhab_drive_search.schemas` |
 | Runtime import isolation | Bot imports need no `mhab_drive_search` module (Compose contract is JSON) |
 | Python compilation | Both packages compile (`compileall`) |

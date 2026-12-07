@@ -20,7 +20,10 @@ Drive Changes API.
 - Docker with Compose for container and Compose validation.
 - Google credentials only for explicit live acceptance testing; unit tests do
   not require them (the bot tests use an in-memory fake sidecar and a fake
-  Zen).
+  Zen). The bot's model backend defaults to the bundled OpenCode CLI
+  (`opencode run` against an in-container serve; the fake runner in
+  `test_cli_backend.py` replaces the subprocess) with `MODEL_BACKEND=http`
+  for the Zen path.
 
 ## Local setup
 
@@ -85,7 +88,9 @@ for a live Compose test.
 | `settings.py` | Validated configuration and safe bind rules |
 | `bot.py` (bot) | Event filtering, thread locks, status edits, replies |
 | `pipeline.py` (bot) | Mandatory retrieval, planner, evidence injection, answer |
-| `zen.py` (bot) | OpenAI-compatible Zen client with 429 backoff |
+| `zen.py` (bot) | OpenAI-compatible Zen client with 429 backoff (`MODEL_BACKEND=http`) |
+| `cli.py` (bot) | OpenCode CLI chat client with the same interface and retry policy |
+| `server.py` (bot) | In-container `opencode serve` lifecycle for the CLI backend |
 | `health.py` (bot) | Loopback health endpoint for the healthcheck |
 | `__main__.py` (bot) | Socket Mode wiring and lifecycle |
 | `auto-deploy.sh` | Poll-merge deploy, health wait, rollback |

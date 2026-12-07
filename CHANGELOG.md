@@ -14,11 +14,16 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   planner file selection, evidence retrieval, fail-closed behavior) and posts
   answers in-thread, editing one status message through the sidecar's SSE
   progress phases. Slack Socket Mode keeps the NUC outbound-only.
-- Direct OpenCode Zen model calls (OpenAI-compatible `/chat/completions`,
-  free-tier `*-free` models) with exponential-backoff + jitter retries for
-  429s; planner and answer model IDs and reasoning efforts are configurable.
-- A loopback `/health` endpoint (Socket Mode, sidecar and last-answer status)
-  for the Compose healthcheck.
+- Model calls default to the **OpenCode CLI backend**: the bot image bakes
+  the pinned `opencode` release binary, starts a loopback `opencode serve`
+  at boot, and runs every planner/answer call through `opencode run` with a
+  no-tools `mhab-chat` agent. The free `*-free` tier is an in-OpenCode
+  benefit (keyless, much larger quota than external HTTP clients get);
+  `MODEL_BACKEND=http` keeps the direct Zen `/chat/completions` path with
+  `OPENCODE_API_KEY` as fallback. Both share the retry/backoff policy and
+  fail closed with a friendly in-thread error.
+- A loopback `/health` endpoint (Socket Mode, sidecar, model-backend and
+  last-answer status) for the Compose healthcheck.
 - `deploy/secrets/slack-bot.env.example` and a Compose `slack-bot` service.
 - `:main` and immutable `:main-<shortsha>` images published on every merge to
   `main` by `.github/workflows/publish-main.yml`; a `slack-bot-tests` CI job.
@@ -33,7 +38,8 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   published port, and Nginx Proxy Manager): the Slack bot is the front end.
   `deploy/.env` no longer needs the WebUI variables.
 - The answer backend moved from the self-hosted LiteLLM gateway to OpenCode
-  Zen free models; the LiteLLM proxy is sunset for this deployment.
+  free models (CLI by default, direct Zen HTTP as fallback); the LiteLLM
+  proxy is sunset for this deployment.
 
 ### Removed
 

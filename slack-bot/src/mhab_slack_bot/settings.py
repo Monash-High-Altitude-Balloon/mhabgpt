@@ -28,9 +28,18 @@ class Settings(BaseSettings):
     mhab_drive_service_token: str = ""
     mhab_drive_timeout_seconds: float = Field(default=120.0, ge=5.0, le=180.0)
 
+    # Model backend: "cli" runs the bundled OpenCode CLI against an
+    # in-container `opencode serve` (the free in-OpenCode tier, keyless);
+    # "http" calls the OpenCode Zen OpenAI-compatible API directly.
+    model_backend: str = "cli"
+
     # OpenCode Zen (OpenAI-compatible chat completions, free-tier models).
     zen_base_url: str = "https://opencode.ai/zen/v1"
     opencode_api_key: str = ""
+    # OpenCode CLI backend: loopback server that `opencode run` calls.
+    opencode_cli_path: str = "opencode"
+    opencode_server_url: str = "http://127.0.0.1:4096"
+    opencode_agent: str = "mhab-chat"
     slack_planner_model: str = "mimo-v2.6-flash-free"
     slack_answer_model: str = "mimo-v2.6-flash-free"
     zen_timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
@@ -89,6 +98,26 @@ class Settings(BaseSettings):
             )
         return value
 
+    @field_validator("model_backend")
+    @classmethod
+    def known_backend(cls, value: str) -> str:
+        if value not in {"cli", "http"}:
+            raise ValueError("MODEL_BACKEND must be 'cli' or 'http'")
+        return value
+
+    @field_validator("opencode_server_url")
+    @classmethod
+    def cli_server_loopback(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme != "http" or parsed.hostname not in {
+            "127.0.0.1",
+            "localhost",
+            "::1",
+            "opencode-server",
+        }:
+            raise ValueError("OPENCODE_SERVER_URL must be the loopback or Compose server URL")
+        return value.rstrip("/")
+
     @field_validator("zen_base_url")
     @classmethod
     def zen_https_base(cls, value: str) -> str:
@@ -121,8 +150,8 @@ class Settings(BaseSettings):
     def require_retrieval_and_model_credentials(self) -> "Settings":
         if not self.mhab_drive_service_token:
             raise ValueError("MHAB_DRIVE_SERVICE_TOKEN is required: retrieval is mandatory")
-        if not self.opencode_api_key:
-            raise ValueError("OPENCODE_API_KEY is required for OpenCode Zen calls")
+        if self.model_backend == "http" and not self.opencode_api_key:
+            raise ValueError("OPENCODE_API_KEY is required when MODEL_BACKEND=http")
         return self
 
 

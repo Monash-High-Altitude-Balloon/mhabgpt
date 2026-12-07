@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "mhab-slack-bot"
 version = "0.3.0"
-description = "MHAB-GPT Slack bot: mandatory read-only Drive retrieval before OpenCode Zen answers"
+description = "MHAB-GPT Slack bot: mandatory read-only Drive retrieval before OpenCode model answers"
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "aiohttp>=3.10,<4",

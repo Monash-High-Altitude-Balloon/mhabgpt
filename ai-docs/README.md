@@ -21,7 +21,7 @@ Ubuntu only.
 | [Maintenance](maintenance.md) | Backups, restores, dependency updates, rollback, and cleanup |
 | [Current handoff](handoff.md) | Deployment status, known limitations, and next actions |
 | [Branding](branding.md) | Naming identity and the retired WebUI branding history |
-| [OpenCode Zen integration](integrations/opencode-zen.md) | Model calls, free-tier retries, and data boundary |
+| [OpenCode model integration](integrations/opencode-zen.md) | CLI and Zen backends, free-tier retries, and data boundary |
 | [Google Drive search](integrations/google-drive-search.md) | Configure mandatory, live, read-only retrieval from the MHAB Drive folder |
 | [Troubleshooting](troubleshooting.md) | Common failures and safe diagnostic commands |
 | [Validation record](validation.md) | Repeatable test results and checks still requiring live acceptance |

@@ -4,9 +4,10 @@
 
 MHAB-GPT answers MHAB's Google Drive questions inside Slack. The front end is
 a Slack bot (`slack-bot/`); retrieval runs through the read-only Google Drive
-sidecar (`drive-search/`), and answers are generated on OpenCode Zen free
-models. Open WebUI (the earlier branded-UI front end) and the self-hosted
-LiteLLM gateway were retired in `0.3.0`; see
+sidecar (`drive-search/`), and answers are generated on OpenCode free models
+through the bundled OpenCode CLI (with direct OpenCode Zen HTTP as the
+`MODEL_BACKEND=http` fallback). Open WebUI (the earlier branded-UI front end)
+and the self-hosted LiteLLM gateway were retired in `0.3.0`; see
 [ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md).
 
 The production host is the **MHAB NUC** in the home rack's DMZ
@@ -45,14 +46,16 @@ Per qualifying Slack event (mention in an allowlisted channel, or DM):
    newest-first).
 2. `POST /candidates/stream` — metadata shortlist (limit `CANDIDATE_LIMIT`),
    SSE progress feeds the in-thread status message.
-3. A planner LLM call on Zen (`PLANNER_REASONING_EFFORT=none`) selects at most
+3. A planner LLM call on the model backend (`PLANNER_REASONING_EFFORT=none`
+   on the HTTP backend) selects at most
    `MAX_SELECTED_FILES` file IDs plus optional expansion queries; invalid JSON
    falls back to shortlist order, never to "no retrieval".
 4. `POST /retrieve/selected/stream` — the sidecar revalidates scope,
    downloads/extracts in parallel, and returns ranked passages inside its
    evidence-token budget. One bounded follow-up round runs when the first
    selection produced no extractable evidence.
-5. An answer LLM call on Zen (`ANSWER_REASONING_EFFORT=low`) with the
+5. An answer LLM call on the model backend (`ANSWER_REASONING_EFFORT=low` on
+   the HTTP backend) with the
    evidence injected as a system message instructing citations of Drive
    title, modified time, and URL.
 6. The answer is posted in-thread; the status message is edited through the
@@ -72,10 +75,12 @@ document bodies memory-only.
 - Empty allowlists mean "answer everything" (test phase); `SLACK_NON_ALLOWED_BEHAVIOR`
   chooses silence or a polite notice for non-allowlisted channels.
 - A loopback `/health` endpoint reports `status`, `websocket_connected`,
-  `drive_service_ok` and `last_answer_at` for the Compose healthcheck.
-- Free-tier Zen 429s (and 5xx/timeouts) retry with exponential backoff and
-  jitter; exhaustion posts a friendly error with the retry count — never a
-  silent non-reply.
+  `drive_service_ok`, `model_backend`, `model_backend_ok` and
+  `last_answer_at` for the Compose healthcheck.
+- Free-tier limits (HTTP 429 on the Zen backend; `provider.free-limit` error
+  events, non-zero exits and timeouts on the CLI backend) retry with
+  exponential backoff and jitter; exhaustion posts a friendly error with the
+  retry count — never a silent non-reply.
 
 ## Standards-first rule
 
@@ -100,8 +105,9 @@ rule is binding in `AGENTS.md` and explained in
 
 ```text
 mhabgpt/
-|-- slack-bot/                    # Slack front end (bot, pipeline, Zen client)
-|   `-- Dockerfile                # Minimal Linux bot image (python:3.11-slim)
+|-- slack-bot/                    # Slack front end (bot, pipeline, CLI/Zen clients)
+|   |-- Dockerfile                # Minimal Linux bot image (python:3.11-slim + opencode)
+|   `-- opencode/agents/          # mhab-chat: no-tools chat agent for the CLI backend
 |-- drive-search/                 # Read-only Google Drive sidecar source
 |   `-- Dockerfile                # Minimal Linux sidecar image
 |-- deploy/
@@ -144,8 +150,8 @@ config and DPAPI token) and `backend/shared/cache/drive-search/` (index).
   `opencode.ai`, Google (`*.googleapis.com`), `github.com`, `ghcr.io` (plus
   `*.blob.core.windows.net` redirects).
 - Prompts and retrieved passages leave the NUC to Slack (message history) and
-  OpenCode Zen (free-tier terms, accepted for the test phase with real data).
-  The sidecar itself retains no document content.
+  OpenCode (`opencode.ai`, free-tier terms, accepted for the test phase with
+  real data). The sidecar itself retains no document content.
 - Registry pulls use a read-only GHCR credential stored in Docker on the NUC,
   never in Git or `.env`.
 

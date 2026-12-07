@@ -33,14 +33,19 @@ class BotState:
     websocket_connected: bool = False
     drive_service_ok: bool = False
     last_answer_at: str | None = None
+    # Model backend health: the CLI backend reports its OpenCode server.
+    model_backend: str = "http"
+    model_backend_ok: bool = True
     _drive_probe_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
-        healthy = self.websocket_connected and self.drive_service_ok
+        healthy = self.websocket_connected and self.drive_service_ok and self.model_backend_ok
         return {
             "status": "ok" if healthy else "degraded",
             "websocket_connected": self.websocket_connected,
             "drive_service_ok": self.drive_service_ok,
+            "model_backend": self.model_backend,
+            "model_backend_ok": self.model_backend_ok,
             "last_answer_at": self.last_answer_at,
         }
 

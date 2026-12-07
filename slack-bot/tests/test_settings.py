@@ -23,6 +23,9 @@ def _settings(**overrides: str) -> Settings:
 def test_defaults_match_the_retired_filter_valves():
     settings = _settings()
     assert settings.mhab_drive_service_url == "http://drive-search:8091"
+    assert settings.model_backend == "cli"
+    assert settings.opencode_server_url == "http://127.0.0.1:4096"
+    assert settings.opencode_agent == "mhab-chat"
     assert settings.zen_base_url == "https://opencode.ai/zen/v1"
     assert settings.planner_reasoning_effort == "none"
     assert settings.answer_reasoning_effort == "low"
@@ -62,10 +65,26 @@ def test_empty_tokens_are_rejected_for_retrieval_and_model():
     values["MHAB_DRIVE_SERVICE_TOKEN"] = ""
     with pytest.raises(Exception, match="MHAB_DRIVE_SERVICE_TOKEN"):
         Settings(**values)
+    # The API key is only required on the direct Zen HTTP backend; the CLI
+    # backend reaches the free tier through OpenCode itself, keyless.
     values = dict(ENVIRONMENT)
     values["OPENCODE_API_KEY"] = ""
+    values["MODEL_BACKEND"] = "http"
     with pytest.raises(Exception, match="OPENCODE_API_KEY"):
         Settings(**values)
+    values["MODEL_BACKEND"] = "cli"
+    assert Settings(**values).model_backend == "cli"
+
+
+def test_unknown_model_backend_is_rejected():
+    with pytest.raises(Exception, match="MODEL_BACKEND"):
+        _settings(MODEL_BACKEND="proxy")
+
+
+def test_cli_server_url_must_be_loopback_or_compose():
+    with pytest.raises(Exception, match="OPENCODE_SERVER_URL"):
+        _settings(OPENCODE_SERVER_URL="https://example.test:4096")
+    assert _settings(OPENCODE_SERVER_URL="http://opencode-server:4096").model_backend == "cli"
 
 
 def test_trim_history_keeps_the_newest_turns_inside_the_budget():

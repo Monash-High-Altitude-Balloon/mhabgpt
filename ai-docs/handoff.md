@@ -6,7 +6,7 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 | Item | State |
 | --- | --- |
-| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, Zen client, health endpoint, 38 tests |
+| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, CLI/Zen model backends, health endpoint, 52 tests |
 | Open WebUI | Fully retired in `0.3.0` (service, image, customizations, volume, NPM) |
 | Windows prototype | Removed in `0.3.0`; the project is Ubuntu-only |
 | LiteLLM gateway | Sunset for this deployment; Zen is called directly |
@@ -20,8 +20,10 @@ Last updated: 2026-12-07 (Australia/Sydney)
 ## Current pinned versions
 
 - Python base for both images: `python:3.11-slim-bookworm`
-- Models: env-configurable Zen free ids (`mimo-v2.6-flash-free` default for
-  planner and answer)
+- OpenCode CLI baked into the bot image: `2.4.5` (pinned release binary +
+  SHA256 in `slack-bot/Dockerfile`)
+- Models: env-configurable free ids (`mimo-v2.6-flash-free` default for
+  planner and answer), called via the OpenCode CLI by default
 - Deployment model: two stateless containers on one Ubuntu 24.04 NUC; the
   sidecar volumes are the only durable state
 
@@ -51,8 +53,10 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 - No Docker on this workspace: GitHub CI confirms both images build on
   Ubuntu 24.04; live Compose behavior requires the NUC.
-- Zen free model ids may be renamed upstream; ids are env-configurable and
+- Free model ids may be renamed upstream; ids are env-configurable and
   the bot fails with a friendly error, not silence.
+- The in-OpenCode free quota is generous but unpublished; the NUC acceptance
+  run is the real measurement. `MODEL_BACKEND=http` remains the fallback.
 - Slack message history holds real-data excerpts (accepted test-phase TOS).
 - Python 3.11 remains supported, but `google.api_core` warns that new releases
   will drop it after 2027-10-24. Validate and adopt Python 3.12 before then.

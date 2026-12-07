@@ -35,7 +35,7 @@ Two supported operating modes share the same source:
    read the cited in-thread answer.
 
 See the [Google Drive integration](ai-docs/integrations/google-drive-search.md)
-and [OpenCode Zen integration](ai-docs/integrations/opencode-zen.md).
+and [OpenCode model integration](ai-docs/integrations/opencode-zen.md).
 
 The current version is in [`VERSION`](VERSION); release notes are in
 [`CHANGELOG.md`](CHANGELOG.md) and on the repository's GitHub releases. Every
