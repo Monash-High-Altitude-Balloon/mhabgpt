@@ -54,8 +54,9 @@ async def run() -> None:
 
     app = AsyncApp(
         token=settings.slack_bot_token,
-        # Socket Mode delivers events; the bolt web server is unused here.
-        process_before_response=True,
+        # ACK Socket Mode envelopes immediately so Slack does not retry after 3s
+        # and trigger duplicate "Still working..." notices during Drive searches.
+        process_before_response=False,
     )
     bot = MhabSlackBot(settings, pipeline, app.client, state)
     register_handlers(app, bot)

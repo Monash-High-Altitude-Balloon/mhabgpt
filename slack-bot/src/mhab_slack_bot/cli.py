@@ -131,6 +131,19 @@ class OpencodeCliClient:
                     if returncode != 0
                     else "no answer in CLI output"
                 )
+                retry_after = extract_retry_after_seconds(stdout)
+                if retry_after is not None and retry_after > self.settings.zen_retry_max_seconds:
+                    minutes = max(1, int(round(retry_after / 60)))
+                    logger.warning(
+                        "OpenCode CLI quota exhausted (%s; retryAfter ~%dm) — failing fast without retries",
+                        last_error,
+                        minutes,
+                    )
+                    raise ModelUnavailableError(
+                        f"OpenCode CLI call failed (retry after ~{minutes}m): {last_error}",
+                        attempts=attempts,
+                        retries=retries,
+                    )
 
             if attempts > self.settings.zen_max_retries:
                 break
@@ -171,6 +184,26 @@ def render_prompt(messages: list[dict[str, str]]) -> str:
         if content:
             blocks.append(f"### {role}\n{content}")
     return "\n\n".join(blocks)
+
+
+def extract_retry_after_seconds(stdout: str) -> float | None:
+    """Return the provider's retryAfterMs in seconds when reported in an error event."""
+    retry_after: float | None = None
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "error":
+            err = event.get("error") or {}
+            if isinstance(err, dict):
+                ms = err.get("retryAfterMs")
+                if isinstance(ms, (int, float)) and ms > 0:
+                    retry_after = float(ms) / 1000.0
+    return retry_after
 
 
 def parse_cli_output(stdout: str) -> tuple[str | None, str | None]:

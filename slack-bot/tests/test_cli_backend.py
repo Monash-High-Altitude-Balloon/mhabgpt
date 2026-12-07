@@ -138,6 +138,26 @@ async def test_timeout_is_retried_and_reported():
 
 
 @pytest.mark.anyio
+async def test_long_retry_after_fails_fast_without_burning_retry_budget():
+    quota_err = json.dumps(
+        {
+            "type": "error",
+            "error": {
+                "type": "provider.free-limit",
+                "message": "Free usage limit reached.",
+                "retryAfterMs": 6_400_000,
+            },
+        }
+    )
+    runner = FakeRunner([(0, quota_err)])
+    client = OpencodeCliClient(_settings(ZEN_MAX_RETRIES="5"), runner=runner)
+    with pytest.raises(ModelUnavailableError, match="retry after ~107m") as excinfo:
+        await client.chat_completion(model="mimo-v2.6-flash-free", messages=[])
+    assert excinfo.value.retries == 0
+    assert runner.calls == 1
+
+
+@pytest.mark.anyio
 async def test_missing_binary_fails_immediately_without_retries():
     client = OpencodeCliClient(_settings(), runner=FakeRunner([FileNotFoundError()]))
     client._binary = "/nonexistent/opencode"
