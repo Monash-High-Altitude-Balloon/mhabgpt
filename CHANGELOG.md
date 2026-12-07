@@ -54,6 +54,36 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   code path. The project now targets Ubuntu only, and the Drive bot has no
   Windows behavior to test or document.
 
+## [0.2.4] - 2026-12-07
+
+### Performance
+
+- Download files up to `max_file_bytes` (default 20 MiB) in a single HTTP
+  request instead of serial 1 MiB chunks, sharply cutting large PDF transfer
+  time while preserving the streaming byte ceiling.
+- Extract PDFs with `pypdfium2` (PDFium, GIL-releasing) and keep `pypdf` as an
+  automatic fallback; include `Page N` markers for page-level citations.
+- Deduplicate back-to-back Google Drive Changes API syncs within a short
+  10-second freshness window so `/candidates` and `/retrieve/selected` do not
+  sync twice in the same question.
+- Remember `(file_id, modifiedTime)` keys that hit `exportSizeLimitExceeded`
+  in memory so repeat reads skip the failing export call and go straight to
+  the Sheets API / plain-text fallback.
+
+### Improved
+
+- Preserve `Sheet: <name>` and pipe-delimited header rows across chunks of
+  long spreadsheets.
+- Extract PowerPoint tables (`shape.has_table`) and slide speaker notes in
+  addition to shape text.
+- Improve passage ranking with lightweight suffix normalization, part-number
+  prefix matching, and exact multi-word phrase boosts.
+- Bound parallel document fetches with a per-round deadline (45 s) so one
+  stalled download emits a notice without blocking already-parsed files.
+- Report the package/repository `VERSION` on the FastAPI app instead of a
+  hardcoded `0.1.0`, and set `PYTHONPATH=/app/backend` on the Compose
+  `configure` service.
+
 ## [0.2.3] - 2026-12-07
 
 ### Security

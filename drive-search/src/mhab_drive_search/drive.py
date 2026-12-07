@@ -5,6 +5,7 @@ import io
 import json
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,6 +34,7 @@ DRIVE_HTTP_TIMEOUT_SECONDS = 30
 CONTENT_SEARCH_PAGE_SIZE = 100
 CONTENT_SEARCH_MAX_QUERIES = 4
 SHEETS_RANGES_PER_REQUEST = 20
+OVERSIZED_EXPORT_CACHE_MAX = 256
 # Google refuses to export Docs-editor files above its export size limit
 # (reason exportSizeLimitExceeded); these files need another official route.
 EXPORT_TOO_LARGE = "exportSizeLimitExceeded"
@@ -601,6 +603,34 @@ class DriveRepository:
         except _ExportTooLarge as exc:
             raise DriveAccessError(f"'{item.name}' is too large for Google to export") from exc
 
+    def _oversized_export_state(self) -> tuple[OrderedDict[tuple[str, str], None], threading.Lock]:
+        cache = getattr(self, "_oversized_exports", None)
+        lock = getattr(self, "_oversized_exports_lock", None)
+        if cache is None or lock is None:
+            cache = OrderedDict()
+            lock = threading.Lock()
+            self._oversized_exports = cache
+            self._oversized_exports_lock = lock
+        return cache, lock
+
+    def _is_known_oversized_export(self, item: DriveFile) -> bool:
+        key = (item.id, item.modified_time.isoformat())
+        cache, lock = self._oversized_export_state()
+        with lock:
+            if key in cache:
+                cache.move_to_end(key)
+                return True
+            return False
+
+    def _mark_oversized_export(self, item: DriveFile) -> None:
+        key = (item.id, item.modified_time.isoformat())
+        cache, lock = self._oversized_export_state()
+        with lock:
+            cache[key] = None
+            cache.move_to_end(key)
+            while len(cache) > OVERSIZED_EXPORT_CACHE_MAX:
+                cache.popitem(last=False)
+
     def fetch_text(self, item: DriveFile, max_bytes: int) -> tuple[str, str | None]:
         """Return the file's text and an optional notice about partial coverage.
 
@@ -609,11 +639,14 @@ class DriveRepository:
         API is unavailable, its first tab as CSV); a presentation is exported
         as plain text.
         """
-        try:
-            return extract_text(self.download(item, max_bytes), item.mime_type), None
-        except DriveAccessError as exc:
-            if not isinstance(exc.__cause__, _ExportTooLarge):
-                raise
+        skip_export = item.mime_type in {GOOGLE_SHEET, GOOGLE_SLIDE} and self._is_known_oversized_export(item)
+        if not skip_export:
+            try:
+                return extract_text(self.download(item, max_bytes), item.mime_type), None
+            except DriveAccessError as exc:
+                if not isinstance(exc.__cause__, _ExportTooLarge):
+                    raise
+                self._mark_oversized_export(item)
         if item.mime_type == GOOGLE_SHEET:
             return self._sheet_text(item, max_bytes)
         if item.mime_type == GOOGLE_SLIDE:
@@ -680,7 +713,10 @@ class DriveRepository:
             else:
                 request = api.files().get_media(fileId=item.id, supportsAllDrives=True)
             destination = io.BytesIO()
-            downloader = MediaIoBaseDownload(destination, request, chunksize=1024 * 1024)
+            # Fetch up to max_bytes in a single request instead of serial 1 MiB
+            # range requests, while still enforcing the byte ceiling per chunk.
+            chunk_size = max(max_bytes, 1024 * 1024)
+            downloader = MediaIoBaseDownload(destination, request, chunksize=chunk_size)
             done = False
             while not done:
                 _, done = downloader.next_chunk()

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
@@ -20,6 +21,7 @@ ProgressReporter = Callable[[dict[str, Any]], None]
 INDEX_FIELDS = (
     "id,name,mimeType,modifiedTime,createdTime,parents,webViewLink,size,trashed"
 )
+DEFAULT_MIN_SYNC_INTERVAL_SECONDS = 10.0
 
 
 @dataclass(slots=True)
@@ -37,9 +39,16 @@ class MetadataCandidate:
 class MetadataIndex:
     """Small metadata-only SQLite index kept current with Drive Changes API."""
 
-    def __init__(self, path: Path, root_folder_id: str):
+    def __init__(
+        self,
+        path: Path,
+        root_folder_id: str,
+        min_sync_interval_seconds: float = DEFAULT_MIN_SYNC_INTERVAL_SECONDS,
+    ):
         self.path = path
         self.root_folder_id = root_folder_id
+        self.min_sync_interval_seconds = max(0.0, min_sync_interval_seconds)
+        self._last_sync_monotonic: float | None = None
         self._lock = Lock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._initialize_schema()
@@ -164,7 +173,12 @@ class MetadataIndex:
             (key, value),
         )
 
-    def ensure_current(self, repository: Any, progress: ProgressReporter | None = None) -> None:
+    def ensure_current(
+        self,
+        repository: Any,
+        progress: ProgressReporter | None = None,
+        force: bool = False,
+    ) -> None:
         with self._lock:
             with self._connect() as connection:
                 token = self._state(connection, "changes_page_token")
@@ -172,8 +186,17 @@ class MetadataIndex:
                 count = connection.execute("SELECT COUNT(*) FROM items").fetchone()[0]
             if indexed_root != self.root_folder_id or not token or not count:
                 self.rebuild(repository, progress)
-            else:
-                self.apply_changes(repository, progress)
+                return
+            if (
+                not force
+                and self.min_sync_interval_seconds > 0
+                and self._last_sync_monotonic is not None
+                and (time.monotonic() - self._last_sync_monotonic) < self.min_sync_interval_seconds
+            ):
+                if progress:
+                    progress({"phase": "metadata_changes", "changed_files": 0, "cached": True})
+                return
+            self.apply_changes(repository, progress)
 
     def rebuild(self, repository: Any, progress: ProgressReporter | None = None) -> None:
         if progress:
@@ -340,6 +363,8 @@ class MetadataIndex:
 
         if folder_changed:
             self.rebuild(repository, progress)
+            return
+        self._last_sync_monotonic = time.monotonic()
 
     def search(
         self,
