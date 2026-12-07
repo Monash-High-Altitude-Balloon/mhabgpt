@@ -16,9 +16,12 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   progress phases. Slack Socket Mode keeps the NUC outbound-only.
 - Model calls default to the **OpenCode CLI backend**: the bot image bakes
   the pinned `opencode` release binary, starts a loopback `opencode serve`
-  at boot, and runs every planner/answer call through `opencode run` with a
-  no-tools `mhab-chat` agent. The free `*-free` tier is an in-OpenCode
-  benefit (keyless, much larger quota than external HTTP clients get);
+  at boot, and runs every planner/answer call through `opencode run` with
+  the `mhab-chat` agent — a custom system prompt on a coding-shaped session
+  (tools and step budget kept, because OpenCode's backend rate-limits
+  stripped-down proxy-shaped sessions on free models harder). The free
+  `*-free` tier is an in-OpenCode benefit (keyless, much larger quota than
+  external HTTP clients get);
   `MODEL_BACKEND=http` keeps the direct Zen `/chat/completions` path with
   `OPENCODE_API_KEY` as fallback. Both share the retry/backoff policy and
   fail closed with a friendly in-thread error.

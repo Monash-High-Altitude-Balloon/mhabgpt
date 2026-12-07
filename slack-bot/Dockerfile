@@ -27,8 +27,9 @@ COPY slack-bot/requirements.lock /tmp/requirements.lock
 RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock \
     && rm /tmp/requirements.lock
 
-# The mhab-chat agent (no tools, one step) gives the CLI a plain
-# chat-completion shape; OpenCode discovers it from the working directory.
+# The mhab-chat agent (custom system prompt, session shape kept coding-like
+# so the free tier does not rate-limit it) gives the CLI a plain
+# chat-completion feel; OpenCode discovers it from the working directory.
 COPY slack-bot/opencode /home/mhabbot/.opencode
 
 COPY slack-bot/src /opt/mhab-slack-bot

@@ -36,9 +36,11 @@ OpenCode release binary in the `slack-bot` image and runs one loopback
 - every planner/answer call runs `opencode run --server … --agent mhab-chat
   --model … --format json --archived --auto` (~2–4 s overhead against the
   shared server; model latency dominates);
-- the `mhab-chat` agent (`slack-bot/opencode/agents/mhab-chat.md`) is a
-  one-step, no-tools plain responder: OpenCode's own agent prompt cannot
-  steer the answers, and the CLI never touches the filesystem;
+- the `mhab-chat` agent (`slack-bot/opencode/agents/mhab-chat.md`) replaces
+  the system prompt and is *instructed* not to use tools, but keeps the
+  tools and step budget that a real OpenCode session has — see the gate
+  note below. The container is the sandbox: WORKDIR is an empty home and
+  an accidental tool use costs seconds, never data.
 - chat turns are serialized into `### SYSTEM` / `### USER` /
   `### ASSISTANT` sections because `opencode run` takes one prompt, not a
   message array;

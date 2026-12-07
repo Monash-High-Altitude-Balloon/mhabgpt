@@ -107,7 +107,7 @@ rule is binding in `AGENTS.md` and explained in
 mhabgpt/
 |-- slack-bot/                    # Slack front end (bot, pipeline, CLI/Zen clients)
 |   |-- Dockerfile                # Minimal Linux bot image (python:3.11-slim + opencode)
-|   `-- opencode/agents/          # mhab-chat: no-tools chat agent for the CLI backend
+|   `-- opencode/agents/          # mhab-chat: chat agent (coding-shaped, prompt-only)
 |-- drive-search/                 # Read-only Google Drive sidecar source
 |   `-- Dockerfile                # Minimal Linux sidecar image
 |-- deploy/
