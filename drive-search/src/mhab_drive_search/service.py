@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import replace
 from datetime import datetime, timezone
 from threading import Lock
@@ -25,6 +25,7 @@ CONTENT_RANK_DECAY = 0.25
 TEXT_CACHE_MAX_FILES = 64
 TEXT_CACHE_MAX_CHARS = 16_000_000
 PARALLEL_DOWNLOADS = 4
+DOWNLOAD_ROUND_TIMEOUT_SECONDS = 45.0
 
 
 class InvalidSelectionError(ValueError):
@@ -37,6 +38,7 @@ class RetrievalService:
         settings: Settings,
         oauth: OAuthManager | None,
         metadata_index: MetadataIndex | None = None,
+        download_round_timeout_seconds: float = DOWNLOAD_ROUND_TIMEOUT_SECONDS,
     ):
         self.settings = settings
         self.oauth = oauth
@@ -44,6 +46,7 @@ class RetrievalService:
         self.root_verified = False
         self._initialization_lock = Lock()
         self.metadata_index = metadata_index
+        self.download_round_timeout_seconds = download_round_timeout_seconds
         self._text_cache: OrderedDict[tuple[str, str], tuple[str, str | None]] = OrderedDict()
         self._text_cache_chars = 0
         self._text_cache_lock = Lock()
@@ -290,11 +293,31 @@ class RetrievalService:
                     )
             return result
 
-        # Downloads and extraction run concurrently; results are used in the
-        # original selection order so ranking stays deterministic.
+        # Downloads and extraction run concurrently with a per-round deadline so
+        # one stalled file cannot block already-parsed files; results are used in
+        # the original selection order so ranking stays deterministic.
         if len(documents) > 1:
-            with ThreadPoolExecutor(max_workers=min(PARALLEL_DOWNLOADS, len(documents))) as pool:
-                fetched = list(pool.map(fetch_with_progress, documents))
+            pool = ThreadPoolExecutor(max_workers=min(PARALLEL_DOWNLOADS, len(documents)))
+            futures = {
+                pool.submit(fetch_with_progress, item): (index, item)
+                for index, item in enumerate(documents)
+            }
+            done, pending = wait(futures, timeout=self.download_round_timeout_seconds)
+            fetched: list[tuple[str | None, str | None]] = [(None, None)] * len(documents)
+            for future in done:
+                index, item = futures[future]
+                try:
+                    fetched[index] = future.result()
+                except Exception as exc:
+                    fetched[index] = (None, f"could not read '{item.name}': {exc}")
+            for future in pending:
+                index, item = futures[future]
+                future.cancel()
+                fetched[index] = (
+                    None,
+                    f"Timed out reading '{item.name}' after {int(self.download_round_timeout_seconds)}s.",
+                )
+            pool.shutdown(wait=not pending, cancel_futures=bool(pending))
         else:
             fetched = [fetch_with_progress(item) for item in documents]
 

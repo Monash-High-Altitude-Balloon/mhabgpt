@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from importlib.metadata import PackageNotFoundError, version as package_version
 import json
+from pathlib import Path
 import secrets
 from collections.abc import Callable
 from typing import Any
@@ -24,10 +26,23 @@ from .service import InvalidSelectionError, RetrievalService
 from .settings import TOKEN_PATH, Settings, get_settings
 
 
+def _app_version() -> str:
+    try:
+        return package_version("mhab-drive-search")
+    except PackageNotFoundError:
+        here = Path(__file__).resolve()
+        for parent_index in (1, 3):
+            if parent_index < len(here.parents):
+                version_file = here.parents[parent_index] / "VERSION"
+                if version_file.is_file():
+                    return version_file.read_text(encoding="utf-8").strip() or "0.0.0"
+        return "0.0.0"
+
+
 app = FastAPI(
     title="MHAB-GPT Google Drive Search",
     description="Live, read-only retrieval from the configured MHAB Google Drive folder.",
-    version="0.1.0",
+    version=_app_version(),
 )
 bearer = HTTPBearer(auto_error=False)
 
