@@ -1,39 +1,29 @@
 name: ${COMPOSE_PROJECT_NAME:-mhabgpt}
 
 services:
-  open-webui:
-    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/mhabgpt-open-webui:${IMAGE_TAG:-local}
+  slack-bot:
+    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/mhabgpt-slack-bot:${IMAGE_TAG:-local}
     build:
       context: ..
-      dockerfile: deploy/open-webui.Dockerfile
-      args:
-        OPEN_WEBUI_VERSION: ${OPEN_WEBUI_VERSION:-v0.11.4}
+      dockerfile: slack-bot/Dockerfile
     restart: unless-stopped
-    ports:
-      - "${WEBUI_BIND_ADDRESS:-127.0.0.1}:${WEBUI_HOST_PORT:-3000}:8080"
-    environment:
-      # Access-portal (frontend) name; the model preset is MHAB-GPT vX.Y.Z.
-      WEBUI_NAME: MHAB-SEARCH
-      WEBUI_URL: ${WEBUI_URL:?Set WEBUI_URL}
-      CORS_ALLOW_ORIGIN: ${CORS_ALLOW_ORIGIN:?Set CORS_ALLOW_ORIGIN}
-      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY}
-      ENABLE_SIGNUP: ${ENABLE_SIGNUP:-false}
-      ENABLE_VALVE_ENCRYPTION: "true"
-      UVICORN_WORKERS: "1"
-    volumes:
-      - open-webui-data:/app/backend/data
+    env_file:
+      - ./secrets/slack-bot.env
     networks:
-      - frontend
       - retrieval
     depends_on:
       drive-search:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health"]
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=5)"
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 90s
+      start_period: 40s
 
   drive-search:
     image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/mhabgpt-drive-search:${IMAGE_TAG:-local}
@@ -65,31 +55,12 @@ services:
       retries: 5
       start_period: 20s
 
-  configure:
-    image: ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:?Set IMAGE_NAMESPACE}/mhabgpt-open-webui:${IMAGE_TAG:-local}
-    profiles: ["tools"]
-    env_file:
-      - ./secrets/drive-search.env
-    environment:
-      DATA_DIR: /app/backend/data
-      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY}
-      ENABLE_VALVE_ENCRYPTION: "true"
-      MHAB_DRIVE_SERVICE_URL: http://drive-search:8091
-      MHAB_BASE_MODEL_ID: ${MHAB_BASE_MODEL_ID:?Set MHAB_BASE_MODEL_ID}
-      MHAB_DRIVE_FILTER_PATH: /opt/mhab/drive_grounding_filter.py
-    volumes:
-      - open-webui-data:/app/backend/data
-    networks:
-      - retrieval
-    command: ["python", "/opt/mhab/configure_drive_grounding.py"]
-    restart: "no"
-
 volumes:
-  open-webui-data:
   drive-search-state:
   drive-search-cache:
 
 networks:
-  frontend:
   retrieval:
-    # Unpublished but not `internal`: Drive search needs outbound Google API access.
+    # Unpublished but not `internal`: both services need outbound access
+    # (Google APIs, slack.com WSS, opencode.ai), and nothing is published
+    # to the host in the outbound-only DMZ posture.
