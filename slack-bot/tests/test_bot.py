@@ -185,12 +185,13 @@ async def test_non_allowed_channel_replies_when_configured():
     assert slack.posts[-1]["text"] == "MHAB-GPT is not enabled in this channel yet."
 
 
-def test_bolt_event_registration_and_socket_mode_client_hooks():
+@pytest.mark.anyio
+async def test_bolt_event_registration_and_socket_mode_client_hooks():
     from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
     from slack_bolt.app.async_app import AsyncApp
     from mhab_slack_bot.__main__ import register_handlers
 
-    app = AsyncApp(token="xoxb-test", token_verification_enabled=False)
+    app = AsyncApp(token="xoxb-test", signing_secret="test")
     bot, _ = _bot()
     register_handlers(app, bot)
     handler = AsyncSocketModeHandler(app, "xapp-test")
