@@ -1,0 +1,78 @@
+# Changelog
+
+All notable changes are recorded here. Versions follow
+[Semantic Versioning](https://semver.org/); the single source of the current
+version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
+`VERSION` and have a section below, which becomes the GitHub release notes.
+
+## [0.2.3] - 2026-12-07
+
+### Security
+
+- Removed deployment identifiers from the code and documentation: the Drive
+  root folder ID is now required configuration (no built-in default), the
+  base model comes from `MHAB_BASE_MODEL_ID` or the private config (an
+  existing preset keeps its base when unset), and gateway host names are
+  placeholders.
+- Test fixtures use invented names only.
+- CI scans the full Git history for secrets with gitleaks.
+- `SECURITY.md` points to GitHub private vulnerability reporting.
+
+## [0.2.2] - 2026-12-07
+
+### Fixed
+
+- Google Docs, Sheets and Slides are no longer rejected because Drive's stored
+  size (which includes embedded images) exceeds the download limit; the limit
+  now applies to the exported content.
+- Spreadsheets above Google's export limit are read tab by tab through the
+  Google Sheets API (first tab via CSV, with a notice, if the API is
+  unavailable); large presentations fall back to plain-text export.
+
+### Changed
+
+- Google Cloud setup now also enables the Google Sheets API (same
+  `drive.readonly` scope).
+
+## [0.2.1] - 2026-12-07
+
+### Changed
+
+- The access portal (Open WebUI frontend) is named `MHAB-SEARCH`; the
+  Drive-grounded model and engine remain `MHAB-GPT vX.Y.Z`. The naming rule is
+  documented in `ai-docs/branding.md`.
+
+## [0.2.0] - 2026-12-07
+
+### Added
+
+- Google Drive full-text candidates: content inside Docs, Sheets, Slides, PDFs
+  and Office files (people, part numbers, terms) is now found even when file
+  names do not match. Hits outside the fixed root are discarded; nothing is
+  stored locally.
+- Parallel download and extraction of selected files, with a bounded
+  in-memory parsed-text cache keyed by file ID and modification time.
+- Filter valves `planner_reasoning_effort` (default `none`) and
+  `answer_reasoning_effort` (default `low`).
+- Release versioning: root `VERSION`, this changelog, the preset name
+  `MHAB-GPT vX.Y.Z`, and GitHub releases created from tags.
+
+### Changed
+
+- The `MHAB-GPT` preset is described as "Search engine for MHAB Database".
+- Open WebUI's generic suggested prompts are hidden.
+
+### Fixed
+
+- The file-selection call no longer exhausts its output budget on reasoning,
+  which had truncated its JSON and forced the fallback order.
+- Drive API clients are per thread; concurrent requests no longer share one
+  non-thread-safe HTTP connection.
+
+## [0.1.0] - 2026-10-21
+
+### Added
+
+- Initial Windows prototype and portable Ubuntu Docker Compose deployment:
+  branded Open WebUI with mandatory, read-only, live Google Drive retrieval
+  through the Drive sidecar, metadata-only index and GHCR release workflow.
