@@ -9,6 +9,11 @@ from openpyxl import load_workbook
 from pptx import Presentation
 from pypdf import PdfReader
 
+try:
+    import pypdfium2
+except ImportError:  # pragma: no cover - optional fast path
+    pypdfium2 = None
+
 
 GOOGLE_DOC = "application/vnd.google-apps.document"
 GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet"
@@ -55,11 +60,42 @@ class _HTMLTextExtractor(HTMLParser):
             self.parts.append(data.strip())
 
 
+def _extract_pdf_text(data: bytes) -> str:
+    if pypdfium2 is not None:
+        try:
+            pdf = pypdfium2.PdfDocument(data)
+            try:
+                pages: list[str] = []
+                for number in range(len(pdf)):
+                    page = pdf[number]
+                    try:
+                        textpage = page.get_textpage()
+                        try:
+                            text = (textpage.get_text_bounded() or "").strip()
+                        finally:
+                            textpage.close()
+                    finally:
+                        page.close()
+                    if text:
+                        pages.append(f"Page {number + 1}\n{text}")
+                return "\n\n".join(pages)
+            finally:
+                pdf.close()
+        except Exception:
+            pass
+    pages = []
+    for number, page in enumerate(PdfReader(io.BytesIO(data)).pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if text:
+            pages.append(f"Page {number}\n{text}")
+    return "\n\n".join(pages)
+
+
 def extract_text(data: bytes, mime_type: str) -> str:
     effective_type = EXPORT_MIME_TYPES.get(mime_type, mime_type)
     try:
         if effective_type == PDF:
-            return "\n\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(data)).pages)
+            return _extract_pdf_text(data)
         if effective_type == DOCX:
             document = Document(io.BytesIO(data))
             parts = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
@@ -86,6 +122,16 @@ def extract_text(data: bytes, mime_type: str) -> str:
                 for shape in slide.shapes:
                     if hasattr(shape, "text") and shape.text.strip():
                         parts.append(shape.text.strip())
+                    if getattr(shape, "has_table", False):
+                        for row in shape.table.rows:
+                            cells = [cell.text.strip() for cell in row.cells]
+                            if any(cells):
+                                parts.append(" | ".join(cells))
+                if getattr(slide, "has_notes_slide", False):
+                    notes_frame = getattr(slide.notes_slide, "notes_text_frame", None)
+                    notes_text = notes_frame.text.strip() if notes_frame and notes_frame.text else ""
+                    if notes_text:
+                        parts.append(f"Notes: {notes_text}")
             return "\n".join(parts)
         if effective_type == "text/html":
             parser = _HTMLTextExtractor()

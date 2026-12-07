@@ -71,6 +71,7 @@ services:
     env_file:
       - ./secrets/drive-search.env
     environment:
+      PYTHONPATH: /app/backend
       DATA_DIR: /app/backend/data
       WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Set WEBUI_SECRET_KEY}
       ENABLE_VALVE_ENCRYPTION: "true"

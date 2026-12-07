@@ -13,6 +13,7 @@ RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/requirements.l
     && rm /tmp/requirements.lock
 
 COPY drive-search/src /opt/mhab-drive-search
+COPY VERSION /opt/mhab-drive-search/VERSION
 ENV PYTHONPATH=/opt/mhab-drive-search
 
 USER 10001:10001
