@@ -27,7 +27,7 @@ credential, or production secret to the maintainer or commit it to Git.
 
 `.github/workflows/ci.yml` runs the sidecar and Slack bot test suites,
 compiles Python sources, and builds both container images for every pull
-request and `main` push.
+request and every push to `main` or `dev`.
 
 `.github/workflows/publish-main.yml` runs on every merge to `main` and
 publishes, for both images, the moving `main` tag plus an immutable
@@ -54,7 +54,8 @@ needs a narrowly scoped read-only GitHub credential (fine-grained,
 never enter this repository.
 
 Dependabot opens monthly update pull requests for GitHub Actions, Python, and
-Docker dependencies. These are proposals, not automatic production releases.
+Docker dependencies against `dev`. These are proposals, not automatic
+production releases; they reach `main` only through a promotion.
 
 ## Versioning
 
@@ -72,21 +73,43 @@ capabilities, and PATCH for fixes. To prepare a release, update `VERSION`,
 both `pyproject.toml` files and a dated `CHANGELOG.md` section in one
 commit, merge it with CI passing, then tag that commit.
 
-## Release and promotion
+## Branches, promotion and releases
 
-Merge deploys run continuously on the NUC during the test phase. To promote a
-pinned release:
+The rules for people and agents, with exact commands, are in the repository
+`AGENTS.md`; the reasoning is in
+[ADR-0008](decisions/0008-dev-branch-and-environments.md).
 
-1. Create a branch and make code plus documentation changes together.
-2. Open a pull request and require CI to pass.
-3. Merge to `main`; the poller deploys `main-<shortsha>` automatically.
-4. Complete the acceptance checklist in `deployment.md`.
-5. Create a signed or annotated release tag `vX.Y.Z` matching `VERSION`
+| Branch | Environment | Deploys |
+| --- | --- | --- |
+| `engine/<topic>`, `bot/<topic>` | None (CI only) | Never |
+| `dev` | Development host, dev Slack app | By hand: `deploy/scripts/build-local.sh` from the `dev` checkout |
+| `main` | Production (MHAB NUC) | Automatically: the poller deploys `main-<shortsha>` within minutes |
+
+Normal flow:
+
+1. Branch from `origin/dev`, make code plus documentation changes together.
+2. Open a pull request into `dev`; merge it (squash is fine) after CI passes.
+3. Deploy `dev` to the development host and test in the dev Slack channel.
+4. Open a pull request from `dev` into `main`. The other developer reviews
+   and approves it; merge with a **merge commit** (`gh pr merge --merge`).
+   The poller deploys it and rolls back to the last good images if health or
+   smoke checks fail.
+5. Complete the acceptance checklist in `deployment.md`.
+
+Hotfix: branch from `origin/main`, pull request into `main` with the other
+developer's approval, then open a pull request from `main` into `dev` and
+merge it with a merge commit.
+
+Pinned release (optional, after a promotion):
+
+1. Bump `VERSION`, both `pyproject.toml` files, both `__init__.py` versions
+   and add a dated `CHANGELOG.md` section, through the normal flow.
+2. Create an annotated tag `vX.Y.Z` matching `VERSION` on that `main` commit
    (for example `git tag -a v0.3.0 -m "MHAB-GPT v0.3.0"`) and push it.
-6. Wait for the GHCR images and the GitHub release to publish successfully.
-7. Optionally set `IMAGE_TAG=v0.3.0` on the host and run
+3. Wait for the GHCR images and the GitHub release to publish successfully.
+4. Optionally set `IMAGE_TAG=vX.Y.Z` on the host and run
    `scripts/deploy-release.sh` (the poller otherwise keeps following main).
-8. Record the host version and results in `handoff.md`.
+5. Record the host version and results in `handoff.md`.
 
 Production does not build source and does not deploy `latest`. Rollback selects
 the previous image tag; the poller additionally rolls back automatically when
@@ -94,17 +117,23 @@ a merge deploy fails health or smoke checks.
 
 ## Branch protection
 
-Protect `main` with:
+`main`:
 
-- pull requests required before merge;
-- the CI jobs required (the poller treats origin/main HEAD as deployable, so
+- pull request required, with one approving review and code-owner review
+  (`.github/CODEOWNERS`); stale approvals dismissed after new commits;
+- required checks: `secret-scan`, `sidecar-tests`, `slack-bot-tests`,
+  `container-builds` (the poller treats origin/main HEAD as deployable, so
   CI is its gate);
-- stale approvals dismissed after new commits;
-- force pushes and branch deletion disabled;
-- at least one reviewer when another maintainer is available.
+- enforced for administrators; force pushes and deletion disabled.
 
-For a single-maintainer prototype, requiring a pull request can be relaxed,
-but required CI and disabled force pushes should remain.
+`dev`:
+
+- pull request required (no approval), the same four required checks,
+  enforced for administrators; force pushes and deletion disabled.
+
+If one developer is unavailable for a long period, the other may relax the
+`main` review requirement deliberately, records why in `handoff.md`, and
+restores it afterwards.
 
 Also keep GitHub secret scanning, push protection, and private vulnerability
 reporting enabled. These complement, but do not replace, local diff review and
