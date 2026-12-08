@@ -33,6 +33,11 @@ logger = logging.getLogger(__name__)
 MARKER = "MHAB_DRIVE_GROUNDING_V1"
 RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 REASONING_EFFORTS = {"", "none", "minimal", "low", "medium", "high", "xhigh"}
+# RFC 1918 and IPv6 unique-local ranges: plain HTTP stays on a private network.
+PRIVATE_NETWORKS = tuple(
+    ipaddress.ip_network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+)
 
 # A thread-safe progress callback: called from worker threads and the loop.
 Progress = Callable[[dict[str, Any]], None]
@@ -100,7 +105,7 @@ def _private_host(host: str) -> bool:
         address = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return address.is_loopback or address.is_private
+    return address.is_loopback or any(address in network for network in PRIVATE_NETWORKS)
 
 
 @lru_cache(maxsize=1)
