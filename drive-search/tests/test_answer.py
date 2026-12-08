@@ -299,8 +299,27 @@ def test_planner_json_tolerates_code_fences():
 
 
 @pytest.mark.parametrize(
-    "url", ["http://gateway.example.test/v1", "https://gateway.example.test/api"]
+    "url",
+    [
+        "http://gateway.example.test/v1",
+        "http://203.0.113.10/v1",
+        "https://gateway.example.test/api",
+        "ftp://gateway.example.test/v1",
+    ],
 )
-def test_gateway_url_must_be_https_v1(url):
+def test_gateway_url_must_be_https_v1_on_public_hosts(url):
     with pytest.raises(ValueError):
         AnswerSettings(base_url=url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://gateway.example.test/v1",
+        "http://127.0.0.1:4000/v1",
+        "http://10.1.2.3:4000/v1",
+        "http://llm:8080/v1",
+    ],
+)
+def test_gateway_url_allows_http_only_on_private_hosts(url):
+    assert AnswerSettings(base_url=url).base_url == url

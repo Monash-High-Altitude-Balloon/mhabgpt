@@ -103,7 +103,7 @@ endpoint returns the `not_configured` error and retrieval endpoints still work.
 
 | Variable | Default/constraint | Purpose |
 | --- | --- | --- |
-| `BASE_URL` | empty; https (loopback may use http), ends in `/v1` | OpenAI-compatible chat-completions API base |
+| `BASE_URL` | empty; ends in `/v1`; https, or http only for loopback, a private IP, or a single-label Compose service name | OpenAI-compatible chat-completions API base |
 | `API_KEY` | empty; secret | Bearer key for the gateway (the engine holds the only copy after ADR-0009) |
 | `PLANNER_MODEL` | `qwen-flash-next` | Model that selects files |
 | `ANSWER_MODEL` | `qwen-flash-next` | Model that writes the answer |

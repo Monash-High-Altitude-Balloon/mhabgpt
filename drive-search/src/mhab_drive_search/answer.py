@@ -14,6 +14,7 @@ import json
 import logging
 import random
 from functools import lru_cache
+import ipaddress
 from typing import Any
 from urllib.parse import urlparse
 
@@ -68,8 +69,11 @@ class AnswerSettings(BaseSettings):
         parsed = urlparse(value)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("MHAB_LLM_BASE_URL must be an absolute http(s) base URL")
-        if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost"}:
-            raise ValueError("MHAB_LLM_BASE_URL must use https outside loopback tests")
+        if parsed.scheme != "https" and not _private_host(parsed.hostname or ""):
+            raise ValueError(
+                "MHAB_LLM_BASE_URL must use https unless the host is loopback, a private "
+                "IP address, or a single-label Compose service name"
+            )
         if parsed.path not in {"", "/"} and not parsed.path.endswith("/v1"):
             raise ValueError("MHAB_LLM_BASE_URL must be the API base URL ending in /v1")
         return value.rstrip("/")
@@ -86,6 +90,17 @@ class AnswerSettings(BaseSettings):
     @property
     def configured(self) -> bool:
         return bool(self.base_url and self.api_key)
+
+
+def _private_host(host: str) -> bool:
+    """Plain HTTP is allowed only where traffic cannot leave a private network."""
+    if host == "localhost" or ("." not in host and host.replace("-", "").isalnum()):
+        return True  # loopback name or a Compose service name such as "llm"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
 
 
 @lru_cache(maxsize=1)
