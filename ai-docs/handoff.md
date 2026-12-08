@@ -21,8 +21,8 @@ Last updated: 2026-12-08 (Australia/Sydney)
 
 - Python base for both images: `python:3.11-slim-bookworm`
 - Models: env-configurable gateway ids (`qwen-flash-next` default for
-  planner and answer), called through the team's self-hosted
-  OpenAI-compatible gateway (`LLM_BASE_URL`, pre-paid key) until a
+  planner and answer), called by the engine through the team's self-hosted
+  OpenAI-compatible gateway (`MHAB_LLM_BASE_URL`, pre-paid key) until a
   NUC-resident local LLM replaces it
 - Deployment model: two stateless containers on one Ubuntu 24.04 NUC; the
   sidecar volumes are the only durable state
@@ -46,7 +46,7 @@ Last updated: 2026-12-08 (Australia/Sydney)
    for testing) and let the poll-merge timer deploy `main-24355e5`; confirm
    one smoke + mention round-trip on the published images.
 2. Exercise backup restore on a scratch host (restore still untested).
-3. Confirm the pve-dev VLAN 70 device-side acceptance so the DMZ posture is
+3. Confirm the DMZ VLAN's device-side acceptance so the DMZ posture is
    formally APPLIED.
 4. Start the `0.4.0` Drive mirror + agentic-grep overhaul (plan approved,
    implementation now unblocked); record ADR-0007 for the mirror-rule

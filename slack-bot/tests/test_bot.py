@@ -3,16 +3,19 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import FakeSidecar, FakeLLM
+from conftest import FakeEngine, answer_event, progress_event
 
 from mhab_slack_bot.bot import (
+    ENGINE_UNREACHABLE_NOTICE,
+    GENERIC_FAILURE_NOTICE,
+    NO_QUESTION_NOTICE,
     RETRIEVAL_FAILURE_NOTICE,
     STILL_WORKING_NOTICE,
     BotState,
     MhabSlackBot,
     event_disposition,
 )
-from mhab_slack_bot.pipeline import RetrievalPipeline
+from mhab_slack_bot.engine import EngineClient
 from mhab_slack_bot.settings import Settings
 
 
@@ -20,8 +23,6 @@ def _settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "SLACK_BOT_TOKEN": "xoxb-test",
         "SLACK_APP_TOKEN": "xapp-test",
-        "LLM_BASE_URL": "https://gateway.example.test/v1",
-        "LLM_API_KEY": "test-key",
         "MHAB_DRIVE_SERVICE_TOKEN": "test-service-token",
     }
     values.update(overrides)
@@ -56,18 +57,15 @@ class FakeSlack:
 
 
 def _bot(
-    sidecar: FakeSidecar | None = None,
-    llm: FakeLLM | None = None,
+    engine: FakeEngine | None = None,
     slack: FakeSlack | None = None,
     **settings_overrides: Any,
 ) -> tuple[MhabSlackBot, FakeSlack]:
     settings = _settings(**settings_overrides)
     slack = slack or FakeSlack()
-    pipeline = RetrievalPipeline(
-        settings, llm or FakeLLM(), client=(sidecar or FakeSidecar()).transport()
-    )
+    client = EngineClient(settings, client=(engine or FakeEngine()).client())
     state = BotState()
-    bot = MhabSlackBot(settings, pipeline, slack, state)
+    bot = MhabSlackBot(settings, client, slack, state)
     bot.bot_user_id = "UBOT"
     return bot, slack
 
@@ -116,13 +114,9 @@ async def test_mention_gets_a_thread_reply_and_clean_history():
         {"ts": "0.000200", "user": "UBOT", "bot_id": "B1", "text": "Purge monthly (Procedure v2, 2026-11-01)."},
         {"ts": "1.000100", "user": "U1", "text": "<@UBOT> and the payload mass?"},
     ]
-    llm = FakeLLM(
-        replies=[
-            '{"selected_file_ids":["file-a"],"search_queries":[]}',
-            "Payload mass is 2,400 g per Procedure file-a.",
-        ]
-    )
-    bot, slack = _bot(llm=llm, slack=slack)
+    engine = FakeEngine(events=[progress_event("starting"), progress_event("answering", 4, sources=1),
+                                answer_event("Payload mass is 2,400 g per Procedure file-a.")])
+    bot, slack = _bot(engine=engine, slack=slack)
     await bot.handle_event(_mention("and the payload mass?"))
 
     texts = [post["text"] for post in slack.posts]
@@ -130,46 +124,108 @@ async def test_mention_gets_a_thread_reply_and_clean_history():
     assert texts[-1] == "Payload mass is 2,400 g per Procedure file-a."
     assert all(post.get("thread_ts") == "1.000100" for post in slack.posts)
 
-    # The previous bot answer became assistant history with mentions stripped.
-    history = llm.calls[1]["messages"][-2:]
-    assert history[0] == {"role": "assistant", "content": "Purge monthly (Procedure v2, 2026-11-01)."}
-    assert history[1] == {"role": "user", "content": "and the payload mass?"}
-    # The status message is edited during progress and deleted before the answer.
-    assert slack.updates and slack.deletes
+    # The engine receives the whole conversation, mentions stripped, ending
+    # with the new question; the previous bot answer is assistant history.
+    messages = engine.requests[0]["messages"]
+    assert messages == [
+        {"role": "user", "content": "what is the purge procedure?"},
+        {"role": "assistant", "content": "Purge monthly (Procedure v2, 2026-11-01)."},
+        {"role": "user", "content": "and the payload mass?"},
+    ]
+    # The status message is edited from progress events and deleted before the answer.
+    assert any("Drafting the answer" in u["text"] for u in slack.updates)
+    assert slack.deletes
 
 
 @pytest.mark.anyio
 async def test_final_answer_posts_a_slack_markdown_block():
-    # The bot's text is the model's Markdown; a markdown block makes Slack
-    # render it (**bold**, [label](url)) instead of showing raw syntax.
-    slack = FakeSlack()
+    # The engine's Markdown goes into a markdown block so Slack renders it.
     answer = "**HASPP** stands for **High Altitude Student Platform**."
-    bot, slack = _bot(llm=FakeLLM(replies=['{"selected_file_ids":["file-a"],"search_queries":[]}', answer]), slack=slack)
+    bot, slack = _bot(engine=FakeEngine(events=[answer_event(answer)]))
     await bot.handle_event(_mention("what is HASP"))
 
     final = slack.posts[-1]
     assert final["text"] == answer  # plain fallback for notifications/search
     assert final["blocks"] == [{"type": "markdown", "text": answer}]
-    # Status/notice messages stay plain text.
     assert all("blocks" not in post for post in slack.posts[:-1])
 
 
 @pytest.mark.anyio
-async def test_sidecar_failure_posts_visible_fail_closed_error():
-    bot, slack = _bot(sidecar=FakeSidecar(fail_with=503))
+@pytest.mark.parametrize(
+    ("event", "notice", "drive_ok"),
+    [
+        ({"type": "error", "code": "retrieval_unavailable", "detail": "Drive down"}, RETRIEVAL_FAILURE_NOTICE, False),
+        ({"type": "error", "code": "model_busy", "detail": "429", "retries": 5}, "retried 5 time(s)", None),
+        ({"type": "error", "code": "model_error", "detail": "401"}, GENERIC_FAILURE_NOTICE, None),
+        ({"type": "error", "code": "not_configured", "detail": "no gateway"}, GENERIC_FAILURE_NOTICE, None),
+        ({"type": "error", "code": "bad_request", "detail": "no question"}, NO_QUESTION_NOTICE, None),
+        ({"type": "error", "code": "a_future_code", "detail": "?"}, GENERIC_FAILURE_NOTICE, None),
+    ],
+)
+async def test_engine_errors_map_to_fail_closed_notices(event, notice, drive_ok):
+    bot, slack = _bot(engine=FakeEngine(events=[progress_event("starting"), event]))
     await bot.handle_event(_mention())
-    assert slack.posts[-1]["text"] == RETRIEVAL_FAILURE_NOTICE
+    assert notice in slack.posts[-1]["text"]
+    if drive_ok is not None:
+        assert bot.state.drive_service_ok is drive_ok
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "engine",
+    [
+        FakeEngine(status_code=503),
+        FakeEngine(raise_error=__import__("httpx").ConnectError("refused")),
+        FakeEngine(events=[progress_event("starting")]),  # stream ends without an answer
+    ],
+)
+async def test_unreachable_engine_fails_closed(engine):
+    bot, slack = _bot(engine=engine)
+    await bot.handle_event(_mention())
+    assert slack.posts[-1]["text"] == ENGINE_UNREACHABLE_NOTICE
     assert bot.state.drive_service_ok is False
+
+
+@pytest.mark.anyio
+async def test_bare_mention_asks_for_a_question_without_calling_the_engine():
+    engine = FakeEngine()
+    bot, slack = _bot(engine=engine)
+    await bot.handle_event({**_mention(), "text": "<@UBOT>"})
+    assert slack.posts[-1]["text"] == NO_QUESTION_NOTICE
+    assert engine.requests == []
 
 
 @pytest.mark.anyio
 async def test_status_message_survives_a_broken_slack_api():
     slack = FakeSlack()
     slack.fail_post = True  # even the status message cannot be created
-    llm = FakeLLM(replies=['{"selected_file_ids":["file-a"],"search_queries":[]}', "answer"])
-    bot, slack = _bot(llm=llm, slack=slack)
+    engine = FakeEngine()
+    bot, slack = _bot(engine=engine, slack=slack)
     await bot.handle_event(_mention())  # must not raise
-    assert llm.calls  # retrieval and answer still ran
+    assert engine.requests  # the engine still ran
+
+
+@pytest.mark.anyio
+async def test_long_threads_are_clipped_to_the_contract_bounds():
+    slack = FakeSlack()
+    slack.replies = [{"ts": f"0.{i:06d}", "user": "U1", "text": "x" * 30000} for i in range(150)]
+    engine = FakeEngine()
+    bot, slack = _bot(engine=engine, slack=slack)
+    await bot.handle_event(_mention("latest question"))
+    messages = engine.requests[0]["messages"]
+    assert len(messages) == 100
+    assert messages[-1] == {"role": "user", "content": "latest question"}
+    assert max(len(m["content"]) for m in messages) <= 20000
+
+
+@pytest.mark.anyio
+async def test_engine_health_requires_ready_and_answer_configured():
+    ready, _ = _bot()
+    assert await ready.engine.health_ok() is True
+    unconfigured, _ = _bot(engine=FakeEngine(health={"status": "ready", "authorized": True, "root_verified": True, "answer_configured": False}))
+    assert await unconfigured.engine.health_ok() is False
+    pending, _ = _bot(engine=FakeEngine(health={"status": "verification_pending", "authorized": True, "root_verified": False}))
+    assert await pending.engine.health_ok() is False
 
 
 @pytest.mark.anyio

@@ -16,7 +16,7 @@ on an Ubuntu workspace (no Docker available locally):
 | Lock files | `uv.lock` + hash-locked `requirements.lock` generated for `slack-bot` |
 | Compose YAML | Parses; renders with the example env placeholders |
 | Shell scripts | `bash -n` clean (preflight, smoke, backup, restore, auto-deploy) |
-| LLM gateway live probe | `POST https://api.weiweiwei.net/v1/chat/completions` with `qwen-flash-next` returns standard `chat.completion` JSON; transient upstream 500s (`litellm … Connection error`) observed and covered by the retry policy |
+| LLM gateway live probe | `POST <gateway>/v1/chat/completions` with `qwen-flash-next` returns standard `chat.completion` JSON; transient upstream 500s (`litellm … Connection error`) observed and covered by the retry policy |
 
 Not yet exercised (requires the NUC): headless Drive authorize re-verified
 against `main` images, merge-deploy tick on the restored `main` checkout,

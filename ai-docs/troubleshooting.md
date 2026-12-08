@@ -16,19 +16,22 @@ Ubuntu Slack host unless stated. Commands run from `/opt/mhabgpt/deploy`.
 
 ## A status message appears but no answer arrives
 
-Check `docker compose logs slack-bot`:
+Check `docker compose logs slack-bot` (it logs the engine's error code) and
+`docker compose logs drive-search` (it logs the model calls):
 
-- `LLM call failed (HTTP 429 …); retry …` or `LLM call failed (HTTP 500 …)`
-  — a gateway rate limit or an upstream blip (the self-hosted gateway can
-  answer `litellm … Connection error` as a 500). Retries are logged; when
-  exhausted the bot posts a friendly error naming the retry count. Raise
-  `LLM_MAX_RETRIES`/`LLM_RETRY_MAX_SECONDS` if storms are routine.
-- A 401 — `LLM_API_KEY` is absent, wrong, or spent; a pre-paid key that ran
-  out behaves like a permanent auth failure.
-- An HTTP 400 naming the model — the gateway renamed or dropped the model
-  id; check `GET $LLM_BASE_URL/models` on the gateway and update
-  `SLACK_ANSWER_MODEL` / `SLACK_PLANNER_MODEL`.
-- A posted fail-closed error — retrieval failed; see the sidecar next.
+- `Model call failed (HTTP 429 …); retry …` or `(HTTP 500 …)` in the engine
+  log — a gateway rate limit or an upstream blip (the self-hosted gateway can
+  answer `litellm … Connection error` as a 500). When retries run out the bot
+  posts a notice naming the retry count. Raise
+  `MHAB_LLM_MAX_RETRIES`/`MHAB_LLM_RETRY_MAX_SECONDS` if storms are routine.
+- `model_error` — usually a 401 (`MHAB_LLM_API_KEY` absent, wrong, or spent)
+  or a 400 naming a renamed model; check `GET $MHAB_LLM_BASE_URL/models` and
+  update `MHAB_LLM_ANSWER_MODEL` / `MHAB_LLM_PLANNER_MODEL`.
+- `not_configured` — `MHAB_LLM_BASE_URL`/`MHAB_LLM_API_KEY` missing or invalid;
+  the engine's `/health` shows `answer_configured: false`.
+- `engine_unreachable` — the engine is down, restarting, or exceeded
+  `ENGINE_TIMEOUT_SECONDS`.
+- `retrieval_unavailable` — Drive retrieval failed; see the next section.
 
 ## “Drive retrieval failed” in-thread
 
@@ -82,7 +85,7 @@ lives only in the host's Docker config, never in `.env`.
 
 `Settings` validation failures exit at startup: a token without its `xoxb-` /
 `xapp-` prefix, a public `MHAB_DRIVE_SERVICE_URL` host, an empty
-`LLM_BASE_URL` or `LLM_API_KEY`, or a bad enum. `docker compose logs slack-bot` shows the
+`MHAB_DRIVE_SERVICE_TOKEN`, or a bad enum. `docker compose logs slack-bot` shows the
 pydantic error naming the variable.
 
 ## Port 8091/8092 already in use (development workstation)
