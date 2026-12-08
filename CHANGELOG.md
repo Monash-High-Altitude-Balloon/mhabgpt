@@ -21,6 +21,10 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   answers `low`), until a NUC-resident local LLM replaces it. Any
   OpenAI-compatible base URL works. Calls retry 408/429/5xx with exponential
   backoff plus jitter and fail closed with a friendly in-thread error.
+- Answers post as a Slack
+  `markdown` block, so the model's Markdown (`**bold**`, `[title](url)`
+  citations, lists, tables) renders natively instead of showing raw syntax;
+  the plain text remains the notification/search fallback.
 - A loopback `/health` endpoint (Socket Mode, sidecar, and
   last-answer status) for the Compose healthcheck.
 - `deploy/secrets/slack-bot.env.example` and a Compose `slack-bot` service.

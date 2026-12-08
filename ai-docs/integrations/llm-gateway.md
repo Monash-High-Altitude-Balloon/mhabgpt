@@ -27,6 +27,10 @@ planner, `low` for answers) and shares 262,144 context / 32,768 max output
 tokens. A `/v1/models` list is informational; a model rename only needs an
 env change and restart.
 
+Answers may use plain Markdown (`**bold**`, `[title](url)`, lists): the bot
+posts the final answer as a Slack `markdown` block, so Slack itself renders
+the model's Markdown rather than the bot translating it to mrkdwn.
+
 ## Why not the OpenCode tiers
 
 Considered and dropped 2026-12 (measured from this deployment's shape):

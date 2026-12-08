@@ -139,6 +139,22 @@ async def test_mention_gets_a_thread_reply_and_clean_history():
 
 
 @pytest.mark.anyio
+async def test_final_answer_posts_a_slack_markdown_block():
+    # The bot's text is the model's Markdown; a markdown block makes Slack
+    # render it (**bold**, [label](url)) instead of showing raw syntax.
+    slack = FakeSlack()
+    answer = "**HASPP** stands for **High Altitude Student Platform**."
+    bot, slack = _bot(llm=FakeLLM(replies=['{"selected_file_ids":["file-a"],"search_queries":[]}', answer]), slack=slack)
+    await bot.handle_event(_mention("what is HASP"))
+
+    final = slack.posts[-1]
+    assert final["text"] == answer  # plain fallback for notifications/search
+    assert final["blocks"] == [{"type": "markdown", "text": answer}]
+    # Status/notice messages stay plain text.
+    assert all("blocks" not in post for post in slack.posts[:-1])
+
+
+@pytest.mark.anyio
 async def test_sidecar_failure_posts_visible_fail_closed_error():
     bot, slack = _bot(sidecar=FakeSidecar(fail_with=503))
     await bot.handle_event(_mention())

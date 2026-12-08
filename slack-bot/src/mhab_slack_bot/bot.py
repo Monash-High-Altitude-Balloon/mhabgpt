@@ -218,8 +218,14 @@ class MhabSlackBot:
 
     async def _post(self, channel: str, thread_ts: str | None, text: str) -> None:
         try:
+            # The message text stays the plain fallback (notifications, search);
+            # the markdown block asks Slack to render the model's Markdown
+            # itself, instead of showing ** and raw [label](url) links.
             await self.slack.chat_postMessage(
-                channel=channel, thread_ts=thread_ts, text=text[:39000]
+                channel=channel,
+                thread_ts=thread_ts,
+                text=text[:39000],
+                blocks=[{"type": "markdown", "text": text[:11900]}],
             )
         except Exception:
             logger.exception("Could not post the final reply to %s", channel)

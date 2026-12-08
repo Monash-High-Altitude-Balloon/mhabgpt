@@ -6,7 +6,7 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 | Item | State |
 | --- | --- |
-| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, raw OpenAI-compatible LLM gateway client, health endpoint, 42 tests |
+| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, raw OpenAI-compatible LLM gateway client, Slack markdown-block answers, health endpoint, 43 tests |
 | Open WebUI | Fully retired in `0.3.0` (service, image, customizations, volume, NPM) |
 | Windows prototype | Removed in `0.3.0`; the project is Ubuntu-only |
 | LiteLLM gateway | Sunset for this deployment; the model gateway is called directly |
