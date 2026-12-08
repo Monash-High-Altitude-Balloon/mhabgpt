@@ -5,6 +5,30 @@ All notable changes are recorded here. Versions follow
 version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 `VERSION` and have a section below, which becomes the GitHub release notes.
 
+## [Unreleased]
+
+### Added
+
+- Engine `POST /answer/stream` (ADR-0009): the full grounded-answer pipeline
+  (shortlist, planner, selected retrieval with one follow-up round, answer
+  call) as Server-Sent Events with `progress` snapshots at least every 10 s,
+  one `answer` (Markdown, sources, notices) or one `error` with a stable
+  `code`. Configured with `MHAB_LLM_*`; disabled until set. The contract is
+  in `schemas.py`. `/health` also reports `version` and `answer_configured`.
+  `httpx` is now a runtime dependency of the engine.
+
+### Changed
+
+- Development workflow: `dev` is the integration branch deployed to a
+  development host, `main` stays production; promotion is a reviewed
+  `dev` → `main` pull request merged with a merge commit (ADR-0008).
+  CI also runs on `dev`, Dependabot targets `dev`, and `.github/CODEOWNERS`
+  assigns the engine and the Slack bot to their developers.
+- ADR-0009: the engine will own the answer pipeline behind
+  `POST /answer/stream`, and the Slack bot becomes an adapter.
+- `AGENTS.md` and `ai-docs/` describe the workflow with exact commands, and
+  stale Windows-prototype and OpenCode Zen references were removed.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
