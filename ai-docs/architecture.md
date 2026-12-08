@@ -48,8 +48,9 @@ Slack workspace
 The bot reaches the engine only over its authenticated HTTP API on the
 Compose network. [ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)
 moves the whole answer pipeline into the engine behind one endpoint,
-`POST /answer/stream`; until the bot has switched to it, the bot still runs
-the pipeline described below against the engine's retrieval endpoints.
+`POST /answer/stream`. The engine implements it (`answer.py`); until the bot
+has switched to it, the bot still runs its own copy of the pipeline described
+below against the engine's retrieval endpoints.
 Branches and environments are in
 [ADR-0008](decisions/0008-dev-branch-and-environments.md) and `AGENTS.md`.
 
