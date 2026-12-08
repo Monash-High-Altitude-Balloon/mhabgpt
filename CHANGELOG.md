@@ -5,6 +5,20 @@ All notable changes are recorded here. Versions follow
 version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 `VERSION` and have a section below, which becomes the GitHub release notes.
 
+## [Unreleased]
+
+### Changed
+
+- Development workflow: `dev` is the integration branch deployed to a
+  development host, `main` stays production; promotion is a reviewed
+  `dev` → `main` pull request merged with a merge commit (ADR-0008).
+  CI also runs on `dev`, Dependabot targets `dev`, and `.github/CODEOWNERS`
+  assigns the engine and the Slack bot to their developers.
+- ADR-0009: the engine will own the answer pipeline behind
+  `POST /answer/stream`, and the Slack bot becomes an adapter.
+- `AGENTS.md` and `ai-docs/` describe the workflow with exact commands, and
+  stale Windows-prototype and OpenCode Zen references were removed.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

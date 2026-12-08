@@ -39,6 +39,9 @@ Last updated: 2026-12-08 (Australia/Sydney)
 
 ## Next actions
 
+0. Adopt the `dev`/`main` workflow and code ownership (ADR-0008, ADR-0009,
+   tracking issue #11): engine `/answer/stream` on `dev`, then the Slack bot
+   switches to it, then a reviewed promotion to `main`.
 1. Switch the NUC checkout back to `main` (it was parked on the PR branch
    for testing) and let the poll-merge timer deploy `main-24355e5`; confirm
    one smoke + mention round-trip on the published images.

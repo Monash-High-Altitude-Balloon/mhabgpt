@@ -36,8 +36,22 @@ Slack workspace
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-The Windows prototype remains supported for **sidecar-only development**
-through the batch launchers; the bot pipeline itself runs on the Compose host.
+## Components, owners and contract
+
+| Component | Directory | Owner | Owns |
+| --- | --- | --- | --- |
+| Engine | `drive-search/` | Engine developer (@wzha0190) | Drive index and search, ranking, extraction, and (per ADR-0009) the planner and answer model calls, citations and fail-closed behaviour |
+| Slack bot | `slack-bot/` | Slack bot developer (@alper-a1) | Socket Mode, event filtering and allowlists, thread locks and history, the status message, Slack rendering |
+| Contract | `drive-search/src/mhab_drive_search/schemas.py` | Both | Request, response, event and error schemas |
+| Deployment | `deploy/`, `.github/` | Both | Compose, scripts, CI, release |
+
+The bot reaches the engine only over its authenticated HTTP API on the
+Compose network. [ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)
+moves the whole answer pipeline into the engine behind one endpoint,
+`POST /answer/stream`; until the bot has switched to it, the bot still runs
+the pipeline described below against the engine's retrieval endpoints.
+Branches and environments are in
+[ADR-0008](decisions/0008-dev-branch-and-environments.md) and `AGENTS.md`.
 
 ## Retrieval pipeline (in the bot)
 
@@ -114,11 +128,9 @@ mhabgpt/
 |   |-- systemd/                  # mhabgpt-deploy.{service,timer}
 |   `-- secrets/*.example         # Safe configuration templates only
 |-- .github/workflows/            # CI, publish-main (merge), release (tags)
-|-- setup-drive-search.bat        # Windows prototype: sidecar environment
-|-- authorize-drive-search.bat    # Windows prototype: one-time OAuth
-|-- start-drive-search.bat        # Windows prototype: foreground sidecar
+|-- .github/CODEOWNERS            # Path owners; required reviewers on main
+|-- AGENTS.md                     # Binding rules for people and agents (read first)
 |-- ai-docs/                      # Maintainer and operator documentation
-|-- backend/                      # Generated (Windows prototype); ignored
 |-- .gitignore
 `-- README.md
 ```
@@ -136,9 +148,6 @@ mhabgpt/
 - The retired `open-webui-data` volume (chats, uploads, secret key) is cold
   data; keep it for one release after cutover, then remove it.
 
-On Windows the equivalents are `backend/shared/secrets/drive-search/` (private
-config and DPAPI token) and `backend/shared/cache/drive-search/` (index).
-
 ## Network and security boundary
 
 - Nothing is published to the host; both services bind container interfaces
@@ -153,6 +162,3 @@ config and DPAPI token) and `backend/shared/cache/drive-search/` (index).
   would later keep them on-device). The sidecar itself retains no document content.
 - Registry pulls use a read-only GHCR credential stored in Docker on the NUC,
   never in Git or `.env`.
-
-In the Windows prototype both services bind loopback and there is no TLS
-because traffic never leaves the local machine.

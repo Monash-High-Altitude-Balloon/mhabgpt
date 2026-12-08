@@ -1,0 +1,11 @@
+# Code owners: GitHub requests their review automatically, and branch
+# protection on main requires it. See AGENTS.md and ADR-0008/ADR-0009.
+# The last matching pattern wins.
+
+*                                               @wzha0190 @alper-a1
+/drive-search/                                  @wzha0190
+/slack-bot/                                     @alper-a1
+/drive-search/src/mhab_drive_search/schemas.py  @wzha0190 @alper-a1
+/deploy/                                        @wzha0190 @alper-a1
+/.github/                                       @wzha0190 @alper-a1
+/AGENTS.md                                      @wzha0190 @alper-a1

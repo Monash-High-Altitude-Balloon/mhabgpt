@@ -125,14 +125,17 @@ merge only after tests and container builds pass.
 
 ## CI and releases
 
-`.github/workflows/ci.yml` runs on pull requests and `main`: secret scan,
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main` and
+`dev`: secret scan,
 sidecar tests, Slack bot tests, and both image builds. Tags matching `v*`
 invoke `.github/workflows/release.yml` (SBOM- and provenance-enabled images
 plus a GitHub release). Every merge to `main` invokes
 `.github/workflows/publish-main.yml`, which publishes `:main` and
 `:main-<shortsha>` for the poll-merge deploy.
 
-See `github.md` for branch protection, tagging, promotion, and rollback.
+Work starts from `origin/dev`, never from `main`; see `AGENTS.md` for the
+exact branch commands and `github.md` for promotion, protection, tagging and
+rollback.
 
 ## Before committing
 
