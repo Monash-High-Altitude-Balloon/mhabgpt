@@ -95,6 +95,27 @@ overrides directly and loads the remaining values from
 | `CACHE_DIRECTORY` | project cache path | Base for disposable metadata state |
 | `METADATA_INDEX_PATH` | `<cache>/metadata.sqlite3` | Metadata-only SQLite/FTS5 index |
 
+### Engine model gateway variables
+
+The prefix is `MHAB_LLM_`, also loaded from `deploy/secrets/drive-search.env`.
+They configure `POST /answer/stream`; without `BASE_URL` and `API_KEY` that
+endpoint returns the `not_configured` error and retrieval endpoints still work.
+
+| Variable | Default/constraint | Purpose |
+| --- | --- | --- |
+| `BASE_URL` | empty; ends in `/v1`; https, or http only for loopback, a private IP, or a single-label Compose service name | OpenAI-compatible chat-completions API base |
+| `API_KEY` | empty; secret | Bearer key for the gateway (the engine holds the only copy after ADR-0009) |
+| `PLANNER_MODEL` | `qwen-flash-next` | Model that selects files |
+| `ANSWER_MODEL` | `qwen-flash-next` | Model that writes the answer |
+| `PLANNER_REASONING_EFFORT` | `none` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or empty |
+| `ANSWER_REASONING_EFFORT` | `low` | Same values |
+| `MAX_ANSWER_TOKENS` | `1200`; 200-8000 | Answer length ceiling |
+| `MAX_HISTORY_TOKENS` | `6000`; 1000-24000 | Conversation budget, newest turns first |
+| `TIMEOUT_SECONDS` | `120`; 5-600 | Per-request gateway timeout |
+| `MAX_RETRIES` | `5`; 0-12 | Retries for 408, 429 and 5xx |
+| `RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base (with jitter) |
+| `RETRY_MAX_SECONDS` | `90`; 1-600 | Backoff ceiling |
+
 The root folder ID is server-owned. No HTTP request can override it. The
 metadata database may contain IDs, names, paths, MIME types, timestamps, sizes,
 links, and the Drive Changes cursor, but never descriptions, document bodies,

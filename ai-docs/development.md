@@ -82,10 +82,12 @@ for a live Compose test.
 | `ranking.py` | Query terms, chunks, relevance, recency, token estimates |
 | `service.py` | Initialization, scope checks, retrieval budgets, responses |
 | `app.py` | Authenticated FastAPI and SSE transport |
+| `answer.py` | Answer pipeline behind `/answer/stream`: planner, retrieval rounds, answer call, gateway client |
+| `schemas.py` | The engine contract (both developers review changes) |
 | `auth.py` | Exact-scope OAuth and mode-0600 token storage |
 | `settings.py` | Validated configuration and safe bind rules |
 | `bot.py` (bot) | Event filtering, thread locks, status edits, replies |
-| `pipeline.py` (bot) | Mandatory retrieval, planner, evidence injection, answer |
+| `pipeline.py` (bot) | Previous copy of the pipeline; removed when the bot switches to `/answer/stream` (ADR-0009) |
 | `llm.py` (bot) | OpenAI-compatible gateway client with 429/5xx backoff (`LLM_BASE_URL`) |
 | `health.py` (bot) | Loopback health endpoint for the healthcheck |
 | `__main__.py` (bot) | Socket Mode wiring and lifecycle |

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -69,3 +70,45 @@ class HealthResponse(BaseModel):
     authorized: bool
     root_verified: bool
     detail: str | None = None
+    version: str | None = None
+    answer_configured: bool | None = None
+
+
+# Answer contract (ADR-0009). POST /answer/stream returns Server-Sent Events,
+# each `data:` line one JSON object with a "type":
+#   {"type": "progress", "phase": str, "elapsed_seconds": int, ...counts}
+#       at least every 10 s; consumers ignore unknown phases and fields.
+#   {"type": "answer", ...AnswerResult}   exactly once on success, then end.
+#   {"type": "error", "code": AnswerErrorCode, "detail": str}  once, then end.
+# A stream that ends without "answer" must be treated as a failure.
+
+AnswerErrorCode = Literal[
+    "not_configured",
+    "bad_request",
+    "retrieval_unavailable",
+    "model_busy",
+    "model_error",
+    "internal_error",
+]
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=20000)
+
+
+class AnswerRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=100)
+
+
+class AnswerSource(BaseModel):
+    title: str
+    url: str
+    modified_time: datetime
+
+
+class AnswerResult(BaseModel):
+    markdown: str
+    searched_at: datetime | None
+    sources: list[AnswerSource]
+    notices: list[str]

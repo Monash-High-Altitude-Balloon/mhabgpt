@@ -7,6 +7,16 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ## [Unreleased]
 
+### Added
+
+- Engine `POST /answer/stream` (ADR-0009): the full grounded-answer pipeline
+  (shortlist, planner, selected retrieval with one follow-up round, answer
+  call) as Server-Sent Events with `progress` snapshots at least every 10 s,
+  one `answer` (Markdown, sources, notices) or one `error` with a stable
+  `code`. Configured with `MHAB_LLM_*`; disabled until set. The contract is
+  in `schemas.py`. `/health` also reports `version` and `answer_configured`.
+  `httpx` is now a runtime dependency of the engine.
+
 ### Changed
 
 - Development workflow: `dev` is the integration branch deployed to a

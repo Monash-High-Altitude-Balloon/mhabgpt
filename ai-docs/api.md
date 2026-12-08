@@ -1,7 +1,10 @@
-# Drive sidecar API and CLI
+# Engine (Drive sidecar) API and CLI
 
-The sidecar is an internal adapter, not a public API. Its consumer is the
-Slack bot. In Compose it listens on `http://drive-search:8091` only inside
+The engine is an internal service, not a public API. Its consumer is the
+Slack bot. Its main endpoint is [`POST /answer/stream`](#answer-stream), the
+complete grounded-answer pipeline
+([ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)); the
+retrieval endpoints remain for diagnostics and tests. In Compose it listens on `http://drive-search:8091` only inside
 the unpublished `retrieval` network; local development runs it on
 `http://127.0.0.1:8091`. Never publish port 8091.
 
@@ -22,7 +25,8 @@ The server, not the request, owns the fixed Drive root and the exact
 
 | Method and path | Request | Result |
 | --- | --- | --- |
-| `GET /health` | none | Configuration, authorization, and root-verification state |
+| `GET /health` | none | Configuration, authorization, root verification, version, `answer_configured` |
+| `POST /answer/stream` | `AnswerRequest` | Grounded answer as SSE: progress, then one `answer` or `error` |
 | `POST /retrieve` | `RetrieveRequest` | Compatibility full-text search and bounded evidence |
 | `POST /retrieve/stream` | `RetrieveRequest` | Same operation as Server-Sent Events |
 | `POST /candidates` | `CandidateRequest` | Current metadata shortlist for planning |
@@ -70,9 +74,66 @@ One to ten IDs are accepted. Every ID is revalidated as a supported file below
 the fixed root before download. An older apparent version may be replaced with
 the newest same-folder version.
 
+## Answer stream
+
+`POST /answer/stream` runs the whole pipeline: candidate shortlist, planner
+model call, selected retrieval (one bounded follow-up round), then the answer
+model call with the evidence. The schemas are in
+`drive-search/src/mhab_drive_search/schemas.py`; that file is the contract
+between the engine and the Slack bot (both developers review changes).
+
+Request (the engine trims history to `MHAB_LLM_MAX_HISTORY_TOKENS`; the last
+`user` message is the question):
+
+```json
+{
+  "messages": [
+    {"role": "user", "content": "What fill mass did the last flight use?"},
+    {"role": "assistant", "content": "..."},
+    {"role": "user", "content": "And the one before?"}
+  ]
+}
+```
+
+One to 100 messages; `role` is `user` or `assistant`; `content` is 1-20,000
+characters. Response: `text/event-stream`, one JSON object per `data:` line.
+
+| Event | Fields | When |
+| --- | --- | --- |
+| `progress` | `phase`, `elapsed_seconds`, plus phase counts (`candidate_files`, `indexed_files`, `parsed_files`, `total_files`, `current_file`, `sources`, ...) | First event, on every change, and at least every 10 seconds |
+| `answer` | `markdown`, `searched_at`, `sources[]` (`title`, `url`, `modified_time`), `notices[]` | Exactly once on success; the stream then ends |
+| `error` | `code`, `detail` (and `retries` for model errors) | Exactly once on failure; the stream then ends |
+
+Phases: `starting`, the retrieval phases below (`metadata_index`,
+`metadata_changes`, `candidate_search`, `content_search`, `parsing`,
+`complete`), `llm_planning`, and `answering`. New phases may be added;
+consumers must ignore phases and fields they do not know.
+
+| `code` | Meaning | Consumer should |
+| --- | --- | --- |
+| `not_configured` | No model gateway configured on the engine | Show a configuration error |
+| `bad_request` | No user question in the messages | Ask for a question |
+| `retrieval_unavailable` | Drive retrieval failed; nothing was generated | Show a retrieval error, never answer |
+| `model_busy` | Gateway rate-limited or unavailable after retries | Ask to retry later |
+| `model_error` | Gateway rejected the request or replied malformed | Show a generic error |
+| `internal_error` | Unexpected engine failure | Show a generic error |
+
+Fail closed: the engine never generates without retrieval, and a stream that
+ends without `answer` is a failure. Try it with `curl`:
+
+```bash
+curl -N -H "Authorization: Bearer $MHAB_DRIVE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Where is the launch checklist?"}]}' \
+  http://127.0.0.1:8091/answer/stream
+```
+
+In Compose, run it inside the network, for example
+`docker compose exec drive-search python -c ...`; port 8091 is never published.
+
 ## Streaming protocol
 
-Streaming endpoints use `text/event-stream`. Each event has one JSON object in
+The retrieval streaming endpoints use `text/event-stream`. Each event has one JSON object in
 its `data` field:
 
 ```text

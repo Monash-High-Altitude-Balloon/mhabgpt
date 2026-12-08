@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import threading
+import time
 from importlib.metadata import PackageNotFoundError, version as package_version
 import json
 from pathlib import Path
@@ -11,10 +14,20 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.responses import StreamingResponse
+import httpx
+
+from .answer import (
+    AnswerError,
+    AnswerPipeline,
+    AnswerSettings,
+    LLMClient,
+    get_answer_settings,
+)
 
 from .auth import AuthenticationError, OAuthManager, TokenStore
 from .drive import DriveAccessError
 from .schemas import (
+    AnswerRequest,
     CandidateRequest,
     CandidateResponse,
     HealthResponse,
@@ -45,6 +58,21 @@ app = FastAPI(
     version=_app_version(),
 )
 bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
+
+# Seconds between progress snapshots on /answer/stream when nothing changes.
+ANSWER_HEARTBEAT_SECONDS = 10.0
+
+
+def _answer_configured() -> bool | None:
+    try:
+        return get_answer_settings().configured
+    except Exception:
+        return False
+
+
+def _llm_http_client(settings: AnswerSettings) -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=httpx.Timeout(settings.timeout_seconds))
 
 
 def _objects() -> tuple[Settings, OAuthManager, RetrievalService]:
@@ -77,16 +105,18 @@ def require_service_token(
 @app.get("/health", response_model=HealthResponse, tags=["operations"])
 def health() -> HealthResponse:
     settings, oauth, service = _objects()
+    extra = {"version": app.version, "answer_configured": _answer_configured()}
     configured = settings.client_secrets_path.is_file() and bool(settings.service_token)
     authorized = oauth.token_store.exists()
     if service.root_verified:
-        return HealthResponse(status="ready", authorized=True, root_verified=True)
+        return HealthResponse(status="ready", authorized=True, root_verified=True, **extra)
     if not configured:
         return HealthResponse(
             status="configuration_required",
             authorized=authorized,
             root_verified=False,
             detail="run init-config and set the OAuth client path",
+            **extra,
         )
     if not authorized:
         return HealthResponse(
@@ -94,12 +124,14 @@ def health() -> HealthResponse:
             authorized=False,
             root_verified=False,
             detail="run the documented Drive authorization command",
+            **extra,
         )
     return HealthResponse(
         status="verification_pending",
         authorized=True,
         root_verified=False,
         detail="the root is verified on the first retrieval or with the verify command",
+        **extra,
     )
 
 
@@ -204,6 +236,86 @@ async def retrieve_selected_stream(request: SelectedRetrieveRequest) -> Streamin
         lambda progress: service.retrieve_selected(
             request.query.strip(), request.file_ids, progress
         )
+    )
+
+
+@app.post(
+    "/answer/stream",
+    dependencies=[Depends(require_service_token)],
+    tags=["answer"],
+)
+async def answer_stream(request: AnswerRequest) -> StreamingResponse:
+    """Grounded answer: progress snapshots, then one answer or one error."""
+    drive_settings, _, service = _objects()
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    started = time.monotonic()
+    state: dict[str, Any] = {"phase": "starting"}
+
+    def snapshot() -> dict[str, Any]:
+        return {"type": "progress", **state, "elapsed_seconds": int(time.monotonic() - started)}
+
+    def apply(event: dict[str, Any]) -> None:
+        state.update({key: value for key, value in event.items() if key != "type"})
+        queue.put_nowait(snapshot())
+
+    loop_thread = threading.get_ident()
+
+    def report_progress(event: dict[str, Any]) -> None:
+        # Keep event order: apply directly on the loop, hand off from workers.
+        if threading.get_ident() == loop_thread:
+            apply(dict(event))
+        else:
+            loop.call_soon_threadsafe(apply, dict(event))
+
+    async def heartbeat() -> None:
+        while True:
+            await asyncio.sleep(ANSWER_HEARTBEAT_SECONDS)
+            queue.put_nowait(snapshot())
+
+    async def run() -> None:
+        try:
+            answer_settings = get_answer_settings()
+        except Exception:
+            queue.put_nowait(
+                {"type": "error", "code": "not_configured", "detail": "invalid model gateway settings"}
+            )
+            return
+        async with _llm_http_client(answer_settings) as http_client:
+            pipeline = AnswerPipeline(
+                drive_settings, answer_settings, service, LLMClient(answer_settings, http_client)
+            )
+            try:
+                result = await pipeline.run(request.messages, report_progress)
+            except AnswerError as exc:
+                queue.put_nowait({"type": "error", "code": exc.code, "detail": str(exc), **exc.extra})
+            except Exception:
+                logger.exception("The answer pipeline failed")
+                queue.put_nowait(
+                    {"type": "error", "code": "internal_error", "detail": "the answer pipeline failed"}
+                )
+            else:
+                queue.put_nowait({"type": "answer", **result.model_dump(mode="json")})
+
+    async def events():
+        queue.put_nowait(snapshot())
+        task = asyncio.create_task(run())
+        beat = asyncio.create_task(heartbeat())
+        try:
+            while True:
+                event = await queue.get()
+                yield f"data: {json.dumps(event, ensure_ascii=False, separators=(',', ':'))}\n\n"
+                if event["type"] in {"answer", "error"}:
+                    break
+        finally:
+            beat.cancel()
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
