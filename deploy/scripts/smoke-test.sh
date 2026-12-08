@@ -5,21 +5,22 @@ deploy_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$deploy_dir"
 
 # Both services expose /health only on their container loopback interfaces.
+# The engine must also report answer_configured, or the bot cannot answer.
 docker compose exec -T drive-search python -c \
-  "import json, urllib.request; result=json.load(urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)); assert result['status'] in {'ready','verification_pending','authorization_required'}"
+  "import json, urllib.request; result=json.load(urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)); assert result['status'] in {'ready','verification_pending','authorization_required'}, result; assert result.get('answer_configured') is True, 'MHAB_LLM_* is missing or invalid in secrets/drive-search.env'"
 docker compose exec -T slack-bot python -c \
   "import json, urllib.request; result=json.load(urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=5)); assert result['status'] in {'ok','degraded'}"
 
-# The model gateway path: one minimal chat completion from inside the bot
-# container proves LLM_BASE_URL reachability, a valid LLM_API_KEY, and a
-# resolvable SLACK_ANSWER_MODEL. The gateway's upstream can 500 transiently,
-# so retry like the bot itself does. A few tokens' cost per deploy.
-docker compose exec -T slack-bot python - <<'PY' || {
+# The model gateway path: one minimal chat completion from inside the engine
+# container proves MHAB_LLM_BASE_URL reachability, a valid MHAB_LLM_API_KEY,
+# and a resolvable MHAB_LLM_ANSWER_MODEL. The gateway's upstream can 500
+# transiently, so retry like the engine itself does. A few tokens per deploy.
+docker compose exec -T drive-search python - <<'PY' || {
 import json, os, time, urllib.error, urllib.request
 
-base = os.environ["LLM_BASE_URL"].rstrip("/")
+base = os.environ["MHAB_LLM_BASE_URL"].rstrip("/")
 payload = {
-    "model": os.environ.get("SLACK_ANSWER_MODEL", "qwen-flash-next"),
+    "model": os.environ.get("MHAB_LLM_ANSWER_MODEL", "qwen-flash-next"),
     "messages": [{"role": "user", "content": "Reply with exactly: ok"}],
     "temperature": 0,
     "max_tokens": 64,
@@ -32,7 +33,7 @@ for attempt in range(4):
         f"{base}/chat/completions",
         data=json.dumps(payload).encode(),
         headers={
-            "Authorization": f"Bearer {os.environ['LLM_API_KEY']}",
+            "Authorization": f"Bearer {os.environ['MHAB_LLM_API_KEY']}",
             "Content-Type": "application/json",
         },
     )
@@ -52,7 +53,7 @@ for attempt in range(4):
 assert content, f"empty completion after retries ({detail[:120]})"
 print(f"LLM gateway check passed ({len(content)} chars).")
 PY
-  echo "LLM gateway check failed: chat completion through LLM_BASE_URL did not return content." >&2
+  echo "LLM gateway check failed: chat completion through MHAB_LLM_BASE_URL did not return content." >&2
   exit 1
 }
 

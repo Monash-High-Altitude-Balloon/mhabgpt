@@ -19,9 +19,9 @@ Drive Changes API.
 - `uv` for a reproducible local environment and lock-file maintenance.
 - Docker with Compose for container and Compose validation.
 - Google credentials only for explicit live acceptance testing; unit tests do
-  not require them (the bot tests use an in-memory fake sidecar and a fake
-  LLM gateway; `test_llm.py` runs the real client against an
-  `httpx.MockTransport`).
+  not require them (the engine's `test_answer.py` uses a fake retrieval
+  service and a scripted gateway over `httpx.MockTransport`; the bot tests use
+  a fake engine that validates every request and event against `schemas.py`).
 
 ## Local setup
 
@@ -86,9 +86,8 @@ for a live Compose test.
 | `schemas.py` | The engine contract (both developers review changes) |
 | `auth.py` | Exact-scope OAuth and mode-0600 token storage |
 | `settings.py` | Validated configuration and safe bind rules |
-| `bot.py` (bot) | Event filtering, thread locks, status edits, replies |
-| `pipeline.py` (bot) | Previous copy of the pipeline; removed when the bot switches to `/answer/stream` (ADR-0009) |
-| `llm.py` (bot) | OpenAI-compatible gateway client with 429/5xx backoff (`LLM_BASE_URL`) |
+| `bot.py` (bot) | Event filtering, thread locks, status edits, replies, error-code notices |
+| `engine.py` (bot) | `/answer/stream` client, contract bounds, progress text |
 | `health.py` (bot) | Loopback health endpoint for the healthcheck |
 | `__main__.py` (bot) | Socket Mode wiring and lifecycle |
 | `auto-deploy.sh` | Poll-merge deploy, health wait, rollback |

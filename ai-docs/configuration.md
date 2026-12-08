@@ -36,37 +36,25 @@ and must be mode `0600` on Linux. The poll-merge auto-deployer overrides
 
 Copy `deploy/secrets/slack-bot.env.example` to `deploy/secrets/slack-bot.env`
 (mode `0600`). All values are read from the environment; there is no config
-file. The bot refuses to start with an empty Slack token, Drive service
-token, `LLM_BASE_URL`, or `LLM_API_KEY`.
+file. The bot refuses to start with an empty Slack token or engine service
+token. It has no model settings: the engine answers for it (`MHAB_LLM_*`
+below), and leftover `LLM_*` or budget lines from older releases are ignored.
 
 | Variable | Default/constraint | Purpose |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | required; `xoxb-` | Bot token (Socket Mode app) |
 | `SLACK_APP_TOKEN` | required; `xapp-` | App-level token with `connections:write` |
-| `LLM_BASE_URL` | required; https, ends in `/v1` | OpenAI-compatible chat-completions API base |
-| `LLM_API_KEY` | required | Gateway key (Bearer); pre-paid, from the gateway owner |
-| `SLACK_PLANNER_MODEL` | `qwen-flash-next` | Model for file selection |
-| `SLACK_ANSWER_MODEL` | `qwen-flash-next` | Model for the grounded answer |
-| `MHAB_DRIVE_SERVICE_URL` | `http://drive-search:8091`; loopback/Compose host | Sidecar endpoint (never a public host) |
-| `MHAB_DRIVE_SERVICE_TOKEN` | required; matches the sidecar | Bearer credential to the sidecar |
-| `MHAB_DRIVE_TIMEOUT_SECONDS` | `120`; 5-180 | Sidecar call timeout |
+| `MHAB_DRIVE_SERVICE_URL` | `http://drive-search:8091`; loopback/Compose host | Engine endpoint (never a public host) |
+| `MHAB_DRIVE_SERVICE_TOKEN` | required; matches the engine | Bearer credential to the engine |
+| `ENGINE_TIMEOUT_SECONDS` | `300`; 30-900 | End-to-end budget for one `/answer/stream` call |
 | `SLACK_ALLOWED_CHANNEL_IDS` | empty (test phase) | Comma-separated `C…` IDs; empty allows all |
 | `SLACK_ALLOWED_USER_IDS` | empty (test phase) | Comma-separated `U…` DM allowlist; empty allows all |
 | `SLACK_NON_ALLOWED_BEHAVIOR` | `silent` | `silent` or `reply` for non-allowlisted channels |
-| `PLANNER_REASONING_EFFORT` | `none` | Reasoning for the file-selection call (`none`, `low`, `medium`, `xhigh`, or empty to omit) |
-| `ANSWER_REASONING_EFFORT` | `low` | Reasoning for the grounded answer |
-| `MAX_HISTORY_TOKENS` | `6000`; 1000-24000 | Thread-history budget (estimated tokens) |
-| `CANDIDATE_LIMIT` | `50`; 10-100 | Metadata shortlist size |
-| `MAX_SELECTED_FILES` | `5`; 1-10 | Maximum files the planner may select |
-| `LLM_TIMEOUT_SECONDS` | `120`; 5-600 | Per gateway call |
-| `LLM_MAX_RETRIES` | `5`; 0-12 | Retries for 408/429/5xx |
-| `LLM_RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base |
-| `LLM_RETRY_MAX_SECONDS` | `90`; 1-600 | Backoff ceiling |
 | `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
 | `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
 
-Model IDs are gateway-specific; a renamed model only needs an env edit and
-restart, never a rebuild.
+Model IDs are gateway-specific and configured on the engine; a renamed model
+only needs an env edit and restart, never a rebuild.
 
 ## Drive sidecar variables
 

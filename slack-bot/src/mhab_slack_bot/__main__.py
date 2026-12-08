@@ -9,8 +9,7 @@ from slack_bolt.app.async_app import AsyncApp
 
 from .bot import BotState, MhabSlackBot, refresh_drive_health
 from .health import serve_health
-from .llm import LLMClient
-from .pipeline import RetrievalPipeline
+from .engine import EngineClient
 from .settings import get_settings
 
 
@@ -37,8 +36,7 @@ def register_handlers(app: AsyncApp, bot: MhabSlackBot) -> None:
 async def run() -> None:
     settings = get_settings()
     state = BotState()
-    llm = LLMClient(settings)
-    pipeline = RetrievalPipeline(settings, llm)
+    engine = EngineClient(settings)
 
     app = AsyncApp(
         token=settings.slack_bot_token,
@@ -46,10 +44,10 @@ async def run() -> None:
         # and trigger duplicate "Still working..." notices during Drive searches.
         process_before_response=False,
     )
-    bot = MhabSlackBot(settings, pipeline, app.client, state)
+    bot = MhabSlackBot(settings, engine, app.client, state)
     register_handlers(app, bot)
 
-    # Probe the sidecar before connecting so a healthy stack can pass its
+    # Probe the engine before connecting so a healthy stack can pass its
     # Compose healthcheck even while Slack is slow to accept the socket.
     await refresh_drive_health(bot)
 
@@ -104,8 +102,7 @@ async def run() -> None:
         with suppress(Exception):
             await handler.close_async()
         await runner.cleanup()
-        await pipeline.aclose()
-        await llm.aclose()
+        await engine.aclose()
 
 
 def main() -> None:

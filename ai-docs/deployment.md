@@ -2,10 +2,10 @@
 
 ## Supported topology
 
-The production-class host is the **MHAB NUC** (`business-dmz` in the pve-dev
-fleet): Ubuntu 24.04, Docker Engine plus the Compose plugin, static
-`10.70.0.10/24` in the home rack's DMZ (VLAN 70). The DMZ firewall posture is
-the defining constraint:
+The production-class host is the **MHAB NUC**: Ubuntu 24.04, Docker Engine
+plus the Compose plugin, a static address in the home rack's DMZ (host name,
+address and VLAN are deployment identifiers kept in private configuration).
+The DMZ firewall posture is the defining constraint:
 
 - `dmz` zone `input=DROP`, `forward=DROP` except `dmz→wan`;
 - `dmz_no_private` silently drops RFC1918/CGNAT destinations, so the rack
@@ -21,7 +21,7 @@ webhooks.
 ```text
 Internet (outbound 443 only)
   slack.com     Socket Mode WSS + Web API
-  api.weiweiwei.net   LLM gateway chat completions (self-hosted, OpenAI-compatible)
+  <gateway host>  LLM gateway chat completions (self-hosted, OpenAI-compatible; used by the engine)
   *.googleapis.com  Drive API
   github.com    git fetch (poll)
   ghcr.io       image pull (plus *.blob.core.windows.net redirects)
@@ -32,7 +32,7 @@ Internet (outbound 443 only)
 The NUC is not directly reachable from the rack workspace; maintenance flows
 through GitHub and, for one-time setup, MHAB's tailnet SSH.
 
-1. Confirm/close the pve-dev VLAN 70 device-side acceptance matrix so the DMZ
+1. Confirm/close the DMZ VLAN's device-side acceptance matrix so the DMZ
    posture is formally APPLIED.
 2. Install current Ubuntu 24.04 updates, Docker Engine and the Compose plugin
    from Docker's supported repository. There are no host snapshots here: the
@@ -70,7 +70,7 @@ docker compose up -d drive-search
 ```
 
 Authorize Google Drive headlessly over an SSH tunnel from the admin
-workstation (`ssh -L 8765:127.0.0.1:8765 operator@10.70.0.10`):
+workstation (`ssh -L 8765:127.0.0.1:8765 operator@<nuc-address>`):
 
 ```bash
 docker compose run --rm -p 127.0.0.1:8765:8765 drive-search \
@@ -86,13 +86,29 @@ docker compose up -d
 ./scripts/smoke-test.sh
 ```
 
-The smoke test also sends one minimal chat completion to `LLM_BASE_URL` from
-inside the bot container (proves gateway reachability, a valid
-`LLM_API_KEY`, and a resolvable model, at a few tokens' cost). Mention the
+The smoke test checks that the engine reports `answer_configured: true` and
+sends one minimal chat completion to `MHAB_LLM_BASE_URL` from inside the
+engine container (proves gateway reachability, a valid `MHAB_LLM_API_KEY`, and
+a resolvable model, at a few tokens' cost). A typo in an `MHAB_LLM_*` value
+does not stop the engine from starting; this check is the gate. Mention the
 bot in an allowlisted Slack channel with a known
 nested Drive document question and confirm the cited in-thread answer.
 There is no signup, administrator account, or NPM configuration to do:
 those died with Open WebUI.
+
+## Cutover to the engine answer endpoint (ADR-0009)
+
+The first deploy that contains the bot switch needs, **before** the merge
+reaches the host:
+
+1. `MHAB_LLM_BASE_URL`, `MHAB_LLM_API_KEY` (and optionally the model and
+   reasoning settings) in `secrets/drive-search.env`, with the same gateway
+   key the bot used. Preflight refuses to deploy without them.
+2. Optionally `ENGINE_TIMEOUT_SECONDS` in `secrets/slack-bot.env`. The old
+   `LLM_*`, model, reasoning and budget lines there are ignored and can be
+   deleted afterwards, which leaves the engine as the only key holder.
+
+Then confirm one cited in-thread answer as usual.
 
 ## Merge-deploy runbook (poll-merge)
 
