@@ -48,7 +48,7 @@ Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
 | --- | --- | --- |
 | Slack bot token (`xoxb-`) | `deploy/secrets/slack-bot.env` | Ignored; mode 0600; revoke via Slack app settings |
 | Slack app-level token (`xapp-`) | `deploy/secrets/slack-bot.env` | Ignored; mode 0600; Socket Mode only |
-| LLM gateway key (`LLM_API_KEY`) | `deploy/secrets/slack-bot.env` | Required; mode 0600; pre-paid key; rotate on suspicion |
+| LLM gateway key (`MHAB_LLM_API_KEY`) | `deploy/secrets/drive-search.env` (engine only) | Required; mode 0600; pre-paid key; rotate on suspicion |
 | Drive service token | private env files (both peers) | At least 32 characters; never log; rotate both peers together |
 | Google OAuth client JSON | private secrets directory | Ignored; mode 0600 on Linux |
 | Google refresh token | DPAPI file or named state volume | User-bound encryption on Windows; mode 0600 plus encrypted disk on Linux |

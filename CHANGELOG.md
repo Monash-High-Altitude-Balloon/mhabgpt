@@ -19,6 +19,16 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Changed
 
+- The Slack bot calls the engine's `POST /answer/stream` (ADR-0009 steps 2
+  and 3): `pipeline.py`, `llm.py` and the bot's `LLM_*`, model, reasoning and
+  budget settings are removed (old lines are ignored); the engine holds the
+  only gateway key. New bot setting `ENGINE_TIMEOUT_SECONDS` (default 300).
+  Engine error codes map to the existing notices, plus a fail-closed
+  `engine_unreachable` notice. Bot health requires engine `ready` and
+  `answer_configured`. Preflight requires `MHAB_LLM_BASE_URL`/`API_KEY`; the
+  smoke test checks `answer_configured` and runs the gateway probe from the
+  engine container. Public docs no longer name the NUC's network or the
+  gateway host.
 - Development workflow: `dev` is the integration branch deployed to a
   development host, `main` stays production; promotion is a reviewed
   `dev` → `main` pull request merged with a merge commit (ADR-0008).

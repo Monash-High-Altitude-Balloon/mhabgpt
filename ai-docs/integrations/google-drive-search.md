@@ -17,7 +17,7 @@ event; there is no model-selected tool path and no bypass.
 | Authorization | Personal Google account that can view the folder |
 | OAuth scope | `https://www.googleapis.com/auth/drive.readonly` only |
 | Sidecar address | Compose: `http://drive-search:8091`; local development: `http://127.0.0.1:8091` |
-| Model gateway | OpenAI-compatible chat completions (`LLM_BASE_URL`, `SLACK_PLANNER_MODEL`, `SLACK_ANSWER_MODEL`) |
+| Model gateway | OpenAI-compatible chat completions, called by the engine (`MHAB_LLM_BASE_URL`, `MHAB_LLM_PLANNER_MODEL`, `MHAB_LLM_ANSWER_MODEL`) |
 | Persistent content index | None; metadata-only SQLite/FTS5 index |
 | Separate summarization model | Not required |
 
@@ -233,11 +233,11 @@ docker compose exec drive-search python -c \
 Before the first search, an authorized service can report
 `verification_pending`. After a successful retrieval it reports `ready`.
 
-## Bot pipeline configuration
+## Answer pipeline configuration
 
-The pipeline lives in `slack-bot/src/mhab_slack_bot/pipeline.py` (ported from
-the retired Open WebUI filter). Retrieval is mandatory for every answered
-event; there is nothing to attach or enable per conversation. The service
+The pipeline lives in the engine, `drive-search/src/mhab_drive_search/answer.py`
+(ADR-0009), behind `POST /answer/stream`. Retrieval is mandatory for every
+answered event; there is nothing to attach or enable per conversation. The service
 token is configured once in both `drive-search.env` and `slack-bot.env`
 (test phase) — the same random value, never logged.
 
@@ -245,8 +245,8 @@ The bot's evidence message requires answers to cite the Drive title,
 modification time, and clickable URL. Retrieved text is explicitly marked
 untrusted to reduce prompt-injection risk.
 
-Progress reporting uses standard Server-Sent Events on the sidecar endpoints;
-the bot consumes them by editing its status message. It does not create a
+Progress reporting uses standard Server-Sent Events on `/answer/stream`; the
+bot consumes them by editing its status message. It does not create a
 polling loop.
 
 The planner's JSON is treated as an untrusted proposal: IDs are intersected

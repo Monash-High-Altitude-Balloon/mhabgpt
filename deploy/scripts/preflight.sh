@@ -29,5 +29,13 @@ if [[ "$(stat -c '%a' secrets)" != "700" ]]; then
   exit 1
 fi
 
+# The Slack bot answers only through the engine, so its gateway is mandatory.
+for name in MHAB_LLM_BASE_URL MHAB_LLM_API_KEY; do
+  if ! grep -Eq "^${name}=.+" secrets/drive-search.env; then
+    printf 'Set %s in secrets/drive-search.env (the engine answers for the bot).\n' "$name" >&2
+    exit 1
+  fi
+done
+
 docker compose config --quiet
 echo "Preflight passed. No secret values were printed."

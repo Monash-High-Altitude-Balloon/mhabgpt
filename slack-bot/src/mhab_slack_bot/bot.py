@@ -5,11 +5,11 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import logging
+import time
 from typing import Any
 
-from .pipeline import RetrievalUnavailableError, StatusCallback, Turn, trim_history
+from .engine import EngineError, Turn, describe_progress
 from .settings import Settings
-from .llm import ModelError
 
 
 logger = logging.getLogger(__name__)
@@ -23,6 +23,11 @@ MODEL_BUSY_NOTICE_TEMPLATE = (
     "grounded answer yet (retried {retries} time(s)). Please try again in a "
     "few minutes."
 )
+ENGINE_UNREACHABLE_NOTICE = (
+    "⚠️ The MHAB-GPT engine could not be reached, so I did not answer from memory. "
+    "Please try again; if it keeps failing, the engine needs attention."
+)
+NO_QUESTION_NOTICE = "I did not find a question in this thread."
 GENERIC_FAILURE_NOTICE = "⚠️ Something went wrong while answering this question. Please try again."
 STILL_WORKING_NOTICE = "Still working on the previous question in this thread — one moment."
 
@@ -78,12 +83,12 @@ class MhabSlackBot:
     def __init__(
         self,
         settings: Settings,
-        pipeline: Any,
+        engine: Any,
         slack_client: Any,
         state: BotState,
     ) -> None:
         self.settings = settings
-        self.pipeline = pipeline
+        self.engine = engine
         self.slack = slack_client
         self.state = state
         self.bot_user_id: str | None = None
@@ -137,21 +142,16 @@ class MhabSlackBot:
         thread_ts: str | None,
     ) -> None:
         status = await self._create_status_message(channel, thread_ts)
-        try:
-            history = await self._thread_history(channel, event, thread_ts)
-            question = str(event.get("text") or "").strip()
-            answer = await self.pipeline.answer(history, status=status.emit)
-        except RetrievalUnavailableError:
+        history = await self._thread_history(channel, event, thread_ts)
+        if not history or history[-1]["role"] != "user" or len(history[-1]["content"]) < 2:
             await status.finish()
-            self.state.drive_service_ok = False
-            await self._post(channel, thread_ts, RETRIEVAL_FAILURE_NOTICE)
+            await self._post(channel, thread_ts, NO_QUESTION_NOTICE)
             return
-        except ModelError as exc:
+        try:
+            result = await self.engine.answer(history, status.progress)
+        except EngineError as exc:
             await status.finish()
-            logger.warning("Model gateway failure after retries: %s", exc)
-            await self._post(
-                channel, thread_ts, MODEL_BUSY_NOTICE_TEMPLATE.format(retries=exc.retries)
-            )
+            await self._post(channel, thread_ts, self._failure_notice(exc))
             return
         except Exception:
             await status.finish()
@@ -160,7 +160,22 @@ class MhabSlackBot:
         await status.finish()
         self.state.drive_service_ok = True
         self.state.last_answer_at = datetime.now(timezone.utc).isoformat()
-        await self._post(channel, thread_ts, answer)
+        await self._post(channel, thread_ts, str(result.get("markdown") or NO_QUESTION_NOTICE))
+
+    def _failure_notice(self, exc: EngineError) -> str:
+        """Map engine error codes to user-facing text; never answer instead."""
+        logger.warning("Engine returned %s: %s", exc.code, exc.detail)
+        if exc.code == "retrieval_unavailable":
+            self.state.drive_service_ok = False
+            return RETRIEVAL_FAILURE_NOTICE
+        if exc.code == "engine_unreachable":
+            self.state.drive_service_ok = False
+            return ENGINE_UNREACHABLE_NOTICE
+        if exc.code == "model_busy":
+            return MODEL_BUSY_NOTICE_TEMPLATE.format(retries=exc.retries or 0)
+        if exc.code == "bad_request":
+            return NO_QUESTION_NOTICE
+        return GENERIC_FAILURE_NOTICE
 
     async def _create_status_message(
         self, channel: str, thread_ts: str | None
@@ -179,7 +194,7 @@ class MhabSlackBot:
     async def _thread_history(
         self, channel: str, event: dict[str, Any], thread_ts: str | None
     ) -> list[Turn]:
-        """Bounded thread history (newest-first) ending with the new question."""
+        """Thread history ending with the new question (the engine trims it)."""
         replies: list[dict[str, Any]] = []
         if thread_ts:
             try:
@@ -205,7 +220,6 @@ class MhabSlackBot:
                 history.append({"role": "assistant", "content": text})
             else:
                 history.append({"role": "user", "content": self._strip_mentions(text)})
-        history = trim_history(history, self.settings.max_history_tokens)
         question = self._strip_mentions(str(event.get("text") or "").strip())
         if question:
             history.append({"role": "user", "content": question})
@@ -232,13 +246,27 @@ class MhabSlackBot:
 
 
 class _StatusMessage:
-    """The in-thread status message edited through the retrieval phases."""
+    """The in-thread status message edited through the engine's progress phases."""
+
+    # Slack's chat.update is rate limited; within one phase, edit at most this often.
+    MIN_EDIT_INTERVAL_SECONDS = 3.0
 
     def __init__(self, slack_client: Any, channel: str, ts: str | None) -> None:
         self.slack = slack_client
         self.channel = channel
         self.ts = ts
         self.last_text: str | None = None
+        self._last_phase: str | None = None
+        self._last_edit = 0.0
+
+    async def progress(self, event: dict[str, Any]) -> None:
+        phase = str(event.get("phase", ""))
+        now = time.monotonic()
+        if phase == self._last_phase and now - self._last_edit < self.MIN_EDIT_INTERVAL_SECONDS:
+            return
+        self._last_phase = phase
+        self._last_edit = now
+        await self.emit(describe_progress(event))
 
     async def emit(self, description: str) -> None:
         if self.ts is None or description == self.last_text:
@@ -266,5 +294,5 @@ class _StatusMessage:
 
 
 async def refresh_drive_health(bot: MhabSlackBot) -> None:
-    """Periodic sidecar probe feeding BotState for the health endpoint."""
-    bot.state.drive_service_ok = await bot.pipeline.health_ok()
+    """Periodic engine probe feeding BotState for the health endpoint."""
+    bot.state.drive_service_ok = await bot.engine.health_ok()

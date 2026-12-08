@@ -3,18 +3,18 @@
 ## Overview
 
 MHAB-GPT answers MHAB's Google Drive questions inside Slack. The front end is
-a Slack bot (`slack-bot/`); retrieval runs through the read-only Google Drive
-sidecar (`drive-search/`), and answers are generated through a raw
-OpenAI-compatible chat-completions gateway (`LLM_BASE_URL`) — for the test
-phase the team's self-hosted endpoint. Open WebUI (the earlier branded-UI
+a Slack bot (`slack-bot/`). The engine (`drive-search/`) runs the whole
+grounded-answer pipeline: read-only Google Drive retrieval plus two calls to a
+raw OpenAI-compatible chat-completions gateway (`MHAB_LLM_BASE_URL`) — for the
+test phase the team's self-hosted endpoint. Open WebUI (the earlier branded-UI
 front end) and the self-hosted LiteLLM gateway were retired in `0.3.0`; see
 [ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md).
 
-The production host is the **MHAB NUC** in the home rack's DMZ
-(`business-dmz`, `10.70.0.10/24`). The DMZ firewall drops inbound traffic and
-private-destination forwarding, so the whole deployment is **outbound-only**:
-Slack Socket Mode (WSS to `slack.com`), the LLM gateway host
-(`api.weiweiwei.net`), the Google Drive API, and a systemd-timer poll of
+The production host is the **MHAB NUC** in a DMZ (its address and network
+details are deployment identifiers and stay in private configuration). The DMZ
+firewall drops inbound traffic and private-destination forwarding, so the
+whole deployment is **outbound-only**: Slack Socket Mode (WSS to `slack.com`),
+the LLM gateway host, the Google Drive API, and a systemd-timer poll of
 `github.com`/`ghcr.io`. Nothing
 is published to the host, no TLS is terminated locally, and there is no
 inbound webhook.
@@ -23,13 +23,14 @@ inbound webhook.
 Slack workspace
    ▲  Socket Mode: outbound WSS (public 443)
    │
-┌──┴──────────────────────────── NUC "business-dmz" ─────────────────────────┐
+┌──┴──────────────────────────── MHAB NUC (DMZ) ─────────────────────────────┐
 │  Docker Compose stack (outbound-only; nothing published to the host)       │
 │                                                                            │
 │  slack-bot ──HTTP──► drive-search:8091 ──HTTPS──► Google Drive API         │
-│      │     (Compose net `retrieval`, bearer token; drive.readonly,         │
-│      │      fixed root, metadata-only SQLite/FTS5 index)                   │
-│      └──HTTPS──► LLM gateway /v1 (OpenAI-compatible chat completions)      │
+│            (Compose net `retrieval`,   │  (drive.readonly, fixed root,     │
+│             bearer token,              │   metadata-only SQLite/FTS5)      │
+│             POST /answer/stream SSE)   └──HTTPS──► LLM gateway /v1         │
+│                                            (planner + answer calls)        │
 │                                                                            │
 │  systemd timer mhabgpt-deploy (≈ every 2 min) ──HTTPS──► github.com fetch  │
 │                                                   └─────► ghcr.io pull     │
@@ -46,40 +47,41 @@ Slack workspace
 | Deployment | `deploy/`, `.github/` | Both | Compose, scripts, CI, release |
 
 The bot reaches the engine only over its authenticated HTTP API on the
-Compose network. [ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)
-moves the whole answer pipeline into the engine behind one endpoint,
-`POST /answer/stream`. The engine implements it (`answer.py`); until the bot
-has switched to it, the bot still runs its own copy of the pipeline described
-below against the engine's retrieval endpoints.
+Compose network: one endpoint, `POST /answer/stream`
+([ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)). The engine
+holds the Drive token and the only model gateway key.
 Branches and environments are in
 [ADR-0008](decisions/0008-dev-branch-and-environments.md) and `AGENTS.md`.
 
-## Retrieval pipeline (in the bot)
+## Answer pipeline (in the engine)
 
-Per qualifying Slack event (mention in an allowlisted channel, or DM):
+Per qualifying Slack event (mention in an allowlisted channel, or DM), the bot
+reads the thread, strips its own mention, and sends the conversation to
+`POST /answer/stream` ([contract](api.md#answer-stream)). The engine:
 
-1. Resolve thread history into a bounded prompt (`MAX_HISTORY_TOKENS`,
-   newest-first).
-2. `POST /candidates/stream` — metadata shortlist (limit `CANDIDATE_LIMIT`),
-   SSE progress feeds the in-thread status message.
-3. A planner LLM call on the model backend (`PLANNER_REASONING_EFFORT=none`
-   on the HTTP backend) selects at most
-   `MAX_SELECTED_FILES` file IDs plus optional expansion queries; invalid JSON
-   falls back to shortlist order, never to "no retrieval".
-4. `POST /retrieve/selected/stream` — the sidecar revalidates scope,
-   downloads/extracts in parallel, and returns ranked passages inside its
-   evidence-token budget. One bounded follow-up round runs when the first
-   selection produced no extractable evidence.
-5. An answer LLM call on the model backend (`ANSWER_REASONING_EFFORT=low` on
-   the HTTP backend) with the
-   evidence injected as a system message instructing citations of Drive
-   title, modified time, and URL.
-6. The answer is posted in-thread; the status message is edited through the
-   sidecar's progress phases and deleted before the answer appears.
+1. Trims the history to `MHAB_LLM_MAX_HISTORY_TOKENS`, newest turns first.
+2. Builds the metadata shortlist (`MHAB_DRIVE_METADATA_CANDIDATE_LIMIT`), with
+   Drive full-text matches merged in.
+3. Calls the planner model (`MHAB_LLM_PLANNER_REASONING_EFFORT=none`) to pick
+   at most `MHAB_DRIVE_MAX_DOCUMENTS` file IDs plus optional expansion
+   queries; invalid JSON falls back to shortlist order, never to "no
+   retrieval".
+4. Revalidates scope, downloads and extracts the selected files in parallel,
+   and ranks passages inside the evidence-token budget. One bounded follow-up
+   round runs when the first selection produced no extractable evidence.
+5. Calls the answer model (`MHAB_LLM_ANSWER_REASONING_EFFORT=low`) with the
+   evidence injected as a system message requiring citations of Drive title,
+   modified time, and URL.
+
+Throughout, it streams `progress` events (at least every 10 seconds), then one
+`answer` or one `error` with a stable `code`. The bot edits its in-thread
+status message from the progress events (at most every 3 seconds within a
+phase), deletes it, and posts the answer as a Slack markdown block, or maps
+the error code to a fail-closed notice.
 
 Invariants (binding, `AGENTS.md`): **retrieve before every generation** and
-**fail closed** (sidecar stopped/error → visible in-thread error, never a
-memory answer), `drive.readonly` only, fixed root, metadata-only index,
+**fail closed** (engine or Drive unavailable → visible in-thread error, never a
+memory answer; the bot itself has no model client), `drive.readonly` only, fixed root, metadata-only index,
 document bodies memory-only.
 
 ## Bot runtime rules
@@ -91,10 +93,13 @@ document bodies memory-only.
 - Empty allowlists mean "answer everything" (test phase); `SLACK_NON_ALLOWED_BEHAVIOR`
   chooses silence or a polite notice for non-allowlisted channels.
 - A loopback `/health` endpoint reports `status`, `websocket_connected`,
-  `drive_service_ok` and `last_answer_at` for the Compose healthcheck.
-- Gateway limits (HTTP 429 or 5xx, including the gateway's own upstream
-  blips) retry with exponential backoff and jitter; exhaustion posts a
-  friendly error with the retry count — never a silent non-reply.
+  `drive_service_ok` (engine `ready` and `answer_configured`) and
+  `last_answer_at` for the Compose healthcheck.
+- Engine error codes map to notices: `retrieval_unavailable` and the bot-side
+  `engine_unreachable` (connection failure, non-200, or a stream without an
+  answer) post fail-closed errors; `model_busy` names the engine's retry
+  count; anything else posts a generic error. One answer may take up to
+  `ENGINE_TIMEOUT_SECONDS` (default 300).
 
 ## Standards-first rule
 
@@ -119,9 +124,9 @@ rule is binding in `AGENTS.md` and explained in
 
 ```text
 mhabgpt/
-|-- slack-bot/                    # Slack front end (bot, pipeline, LLM gateway client)
+|-- slack-bot/                    # Slack front end (Socket Mode adapter, engine client)
 |   `-- Dockerfile                # Minimal Linux bot image (python:3.11-slim)
-|-- drive-search/                 # Read-only Google Drive sidecar source
+|-- drive-search/                 # Engine: Drive retrieval and the answer pipeline
 |   `-- Dockerfile                # Minimal Linux sidecar image
 |-- deploy/
 |   |-- compose.yaml              # Outbound-only two-service topology
@@ -155,7 +160,7 @@ mhabgpt/
   on the unpublished `retrieval` network. The sidecar keeps its bearer token
   even though its port is unreachable from outside.
 - Egress (public 443 only): `slack.com`/`*.slack.com` (WSS + web API),
-  the LLM gateway host (`api.weiweiwei.net`), Google (`*.googleapis.com`),
+  the LLM gateway host (from private configuration), Google (`*.googleapis.com`),
   `github.com`, `ghcr.io` (plus
   `*.blob.core.windows.net` redirects).
 - Prompts and retrieved passages leave the NUC to Slack (message history) and

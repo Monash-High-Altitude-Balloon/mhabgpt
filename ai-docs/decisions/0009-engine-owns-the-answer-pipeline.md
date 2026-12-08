@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-08
+- Implementation: step 1 in #13; steps 2 and 3 together in the bot switch PR
 
 ## Context
 
