@@ -18,10 +18,12 @@ on an Ubuntu workspace (no Docker available locally):
 | Shell scripts | `bash -n` clean (preflight, smoke, backup, restore, auto-deploy) |
 | LLM gateway live probe | `POST https://api.weiweiwei.net/v1/chat/completions` with `qwen-flash-next` returns standard `chat.completion` JSON; transient upstream 500s (`litellm … Connection error`) observed and covered by the retry policy |
 
-Not yet exercised (requires the NUC): live Compose start, Socket Mode
-connection, headless Drive authorize, mention round-trip with real Drive
-data, merge-deploy tick, and backup/restore. These are the acceptance gates
-in `deployment.md`.
+Not yet exercised (requires the NUC): headless Drive authorize re-verified
+against `main` images, merge-deploy tick on the restored `main` checkout,
+and backup/restore. These are the remaining acceptance items;
+live Compose start, Socket Mode, mention round-trips with real Drive data,
+and the markdown-block answer rendering were accepted on the NUC during
+PR #3 testing (branch images).
 
 ## 2026-12-07: Public organisation repository port (`v0.2.3`)
 
