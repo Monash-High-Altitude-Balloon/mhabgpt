@@ -8,11 +8,15 @@ updates:
     directory: /drive-search
     schedule:
       interval: monthly
+  - package-ecosystem: pip
+    directory: /slack-bot
+    schedule:
+      interval: monthly
   - package-ecosystem: docker
     directory: /drive-search
     schedule:
       interval: monthly
   - package-ecosystem: docker
-    directory: /deploy
+    directory: /slack-bot
     schedule:
       interval: monthly

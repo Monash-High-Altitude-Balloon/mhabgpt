@@ -1,9 +1,9 @@
 # Drive sidecar API and CLI
 
-The sidecar is an internal adapter, not a public API. On Windows it listens on
-`http://127.0.0.1:8091`. In Compose it listens on
-`http://drive-search:8091` only inside the unpublished `retrieval` network.
-Never publish port 8091.
+The sidecar is an internal adapter, not a public API. Its consumer is the
+Slack bot. In Compose it listens on `http://drive-search:8091` only inside
+the unpublished `retrieval` network; local development runs it on
+`http://127.0.0.1:8091`. Never publish port 8091.
 
 ## Authentication and scope
 
@@ -82,8 +82,8 @@ data: {"type":"result","data":{...}}
 ```
 
 The final event is exactly one `result` or `error`. Response headers disable
-proxy buffering and caching. Nginx Proxy Manager must allow long-lived,
-unbuffered responses.
+proxy buffering and caching. The Slack bot consumes these phases to edit its
+in-thread status message, then reads the final event as the retrieval result.
 
 ## Status and error behavior
 
@@ -123,3 +123,23 @@ Run commands with `python -m mhab_drive_search <command>`:
 
 `authorize` also supports `--headless`, `--oauth-host`, and `--oauth-port` for
 the documented SSH-tunnel workflow.
+
+## Slack bot health endpoint
+
+The bot exposes its own unauthenticated loopback endpoint for the Compose
+healthcheck:
+
+`GET http://127.0.0.1:8092/health`
+
+```json
+{
+  "status": "ok",
+  "websocket_connected": true,
+  "drive_service_ok": true,
+  "last_answer_at": "2026-12-07T09:30:00+00:00"
+}
+```
+
+`status` is `ok` only when both components are healthy; otherwise `degraded`
+with HTTP 503. The bot stores no conversation state: thread history is
+re-read from Slack for every request.

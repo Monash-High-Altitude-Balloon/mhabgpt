@@ -1,105 +1,89 @@
-# Windows prototype operations
+# Operations (Slack host)
 
-## Prerequisites
+Ubuntu 24.04 on the MHAB NUC. Commands run from `/opt/mhabgpt/deploy` unless
+stated. The Windows prototype and its batch launchers were removed in `0.3.0`:
+the project targets Ubuntu only.
 
-- Windows 10 or later.
-- `uv` available on `PATH` for the first installation or a new release.
-- Internet access for the first dependency and model download.
-- Approximately 5 GB of free disk space for the current release, runtime,
-  package cache, and default embedding model.
+## Start and stop
 
-For the Ubuntu/Docker deployment, use [Server deployment](deployment.md)
-instead of this runbook.
-
-After installation, ordinary startup does not require `uv`; the launcher runs
-the installed release directly.
-
-## Start
-
-Double-click `start-open-webui.bat`, or run it from PowerShell:
-
-```powershell
-.\start-open-webui.bat
+```bash
+docker compose up -d          # start both services
+docker compose stop slack-bot # bot only (sidecar keeps running)
+docker compose down           # stop everything (volumes survive)
 ```
 
-Keep the console window open. The first run can take several minutes because it
-downloads Python, Open WebUI dependencies, and the default embedding model.
-Interrupted package downloads are cached and normally resume on the next run.
-The console also starts the read-only Drive sidecar and refreshes the mandatory
-filter and `MHAB-GPT` model preset idempotently on every startup.
-
-Open <http://127.0.0.1:8080>. The first account created in a new data directory
-becomes the administrator.
-
-To configure the remote model backend, follow the
-[LiteLLM integration guide](integrations/litellm.md).
-
-`start-drive-search.bat` remains available for isolated diagnostics, but is not
-needed during normal operation. Initial installation and authorization are
-covered by the [Google Drive search guide](integrations/google-drive-search.md).
-
-## Stop
-
-Preferred options:
-
-1. Close the MHAB-GPT console window, which stops both listeners; or
-2. Press Ctrl+C, wait for the server listener to close, and answer `Y` if
-   Windows displays `Terminate batch job (Y/N)?`.
-
-Do not end the batch job immediately after Ctrl+C while the child process is
-still shutting down.
+On boot Docker restarts the stack (`restart: unless-stopped`); the poll timer
+starts 2 minutes after boot (`OnBootSec=2min`).
 
 ## Health checks
 
-Check the web page:
+Sidecar (inside its container, no token needed):
 
-```powershell
-(Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8080).StatusCode
+```bash
+docker compose exec -T drive-search python -c \
+  "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)))"
 ```
 
-Expected result: `200`.
+Expected after a successful retrieval: `status=ready`,
+`authorized=true`, `root_verified=true`.
 
-Check the configured name:
+Bot (loopback health endpoint inside its container):
 
-```powershell
-(Invoke-RestMethod http://127.0.0.1:8080/api/config).name
+```bash
+docker compose exec -T slack-bot python -c \
+  "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=5)))"
 ```
 
-Expected result: `MHAB-GPT`.
+Expected: `status=ok`, `websocket_connected=true`,
+`drive_service_ok=true`. `status=degraded` with
+`websocket_connected=false` means Socket Mode is down (Slack credentials,
+or egress to `slack.com` blocked).
 
-Check whether the server is listening:
-
-```powershell
-Get-NetTCPConnection -LocalPort 8080 -State Listen
-```
-
-No result means the server is stopped.
-
-Check the Drive sidecar without exposing credentials:
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8091/health
-```
-
-Expected result after a successful retrieval: `status` is `ready`,
-`authorized` is `True`, and `root_verified` is `True`.
+Overall container state: `docker compose ps` (both should read `healthy`).
 
 ## Logs
 
-Runtime logs are written to the launcher console. Keep the console visible when
-diagnosing startup, model downloads, migrations, or provider connection issues.
-The current setup does not configure a separate persistent log file.
+```bash
+docker compose logs --since 30m slack-bot
+docker compose logs --since 30m drive-search
+journalctl -u mhabgpt-deploy -n 50      # poll-deploy history
+systemctl list-timers 'mhabgpt-deploy*' # next scheduled tick
+```
 
-## Normal data locations
+Bot log lines worth knowing: `Socket Mode connected`,
+`LLM call failed (…); retry n/…`, and per-question pipeline progress.
 
-| Data | Location |
+## Normal use
+
+- Ask in an allowlisted channel: `@MHAB-GPT <question>`.
+- Ask in a DM to the bot app.
+- Thread replies continue with the thread's history; every request retrieves
+  fresh evidence, and a follow-up retrieval round never re-reads files already
+  tried in the same turn.
+- One question per thread at a time; a second concurrent mention gets a
+  "still working" reply.
+
+## Maintenance windows
+
+```bash
+touch /opt/mhabgpt/deploy/.deploy-paused   # poller idles
+rm    /opt/mhabgpt/deploy/.deploy-paused   # resumes on the next tick
+```
+
+Manual deploy of the current `origin/main` without waiting for the timer:
+
+```bash
+sudo systemctl start mhabgpt-deploy.service
+journalctl -u mhabgpt-deploy -n 30
+```
+
+## State locations
+
+| State | Location |
 | --- | --- |
-| SQLite database | `backend/shared/data/webui.db` |
-| Session signing key | `backend/shared/data/.webui_secret_key` |
-| Uploads and application state | `backend/shared/data/` |
-| Embedding/model cache | `backend/shared/cache/` |
-| Installed application | `backend/releases/0.11.4/.venv/` |
-| Drive sidecar environment | `drive-search/.venv/` |
-| Drive private configuration | `backend/shared/secrets/drive-search/config.env` |
-| Encrypted Drive OAuth token | `backend/shared/secrets/drive-search/google-token.dpapi` |
-| Disposable Drive metadata index | `backend/shared/cache/drive-search/metadata.sqlite3` |
+| OAuth refresh token | `drive-search-state` volume (`/var/lib/mhab-drive-search`) |
+| Metadata index | `drive-search-cache` volume (`/var/cache/mhab-drive-search`) |
+| Deployment env | `deploy/.env` (mode 0600) |
+| Service secrets | `deploy/secrets/*.env` (mode 0600) |
+| Poll-deploy state | `deploy/.deploy-state` (managed by the script) |
+| Slack conversation memory | Slack itself (the bot stores nothing) |

@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll GitHub main and auto-deploy MHAB-GPT every couple of minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

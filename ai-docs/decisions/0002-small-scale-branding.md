@@ -1,6 +1,7 @@
 # ADR-0002: Small-scale exact-name branding
 
-- Status: Accepted
+- Status: Historical (superseded by
+  [ADR-0006](0006-slack-bot-frontend-supersedes-open-webui.md) in `0.3.0`)
 - Date: 2026-09-29
 
 ## Context

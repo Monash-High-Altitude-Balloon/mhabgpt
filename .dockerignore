@@ -2,11 +2,15 @@
 .github
 .env
 .env.*
-backend
+state
+cache
 backups
-deploy/secrets
+deploy
 drive-search/.venv
 drive-search/.pytest_cache
+slack-bot/.venv
+slack-bot/.pytest_cache
+slack-bot/tests
 **/__pycache__
 *.pyc
 *.log

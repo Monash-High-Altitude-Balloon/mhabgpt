@@ -5,6 +5,56 @@ All notable changes are recorded here. Versions follow
 version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 `VERSION` and have a section below, which becomes the GitHub release notes.
 
+## [0.3.0] - 2026-12-07
+
+### Added
+
+- `slack-bot/`: a Slack front end for MHAB-GPT. It ports the mandatory
+  Drive retrieval pipeline from the retired Open WebUI filter (shortlist,
+  planner file selection, evidence retrieval, fail-closed behavior) and posts
+  answers in-thread, editing one status message through the sidecar's SSE
+  progress phases. Slack Socket Mode keeps the NUC outbound-only.
+- Model calls go to a raw **OpenAI-compatible chat-completions gateway**
+  (`LLM_BASE_URL` + `LLM_API_KEY`, standard `chat.completion` JSON, no SDK):
+  for the test phase, the team's self-hosted endpoint with a pre-paid key and
+  `qwen-flash-next` in both model slots (planner `reasoning_effort=none`,
+  answers `low`), until a NUC-resident local LLM replaces it. Any
+  OpenAI-compatible base URL works. Calls retry 408/429/5xx with exponential
+  backoff plus jitter and fail closed with a friendly in-thread error.
+- Answers post as a Slack
+  `markdown` block, so the model's Markdown (`**bold**`, `[title](url)`
+  citations, lists, tables) renders natively instead of showing raw syntax;
+  the plain text remains the notification/search fallback.
+- A loopback `/health` endpoint (Socket Mode, sidecar, and
+  last-answer status) for the Compose healthcheck.
+- `deploy/secrets/slack-bot.env.example` and a Compose `slack-bot` service.
+- `:main` and immutable `:main-<shortsha>` images published on every merge to
+  `main` by `.github/workflows/publish-main.yml`; a `slack-bot-tests` CI job.
+- `deploy/scripts/auto-deploy.sh` with `mhabgpt-deploy.{service,timer}`
+  systemd units: a poll-merge auto-deploy for the outbound-only DMZ host,
+  with a `.deploy-paused` sentinel and rollback to the last-good images.
+
+### Changed
+
+- Open WebUI is fully retired (service, branding patch, configurator,
+  mandatory filter file, `open-webui` image, `open-webui-data` volume,
+  published port, and Nginx Proxy Manager): the Slack bot is the front end.
+  `deploy/.env` no longer needs the WebUI variables.
+- The answer backend moved from the self-hosted LiteLLM proxy container to a
+  direct OpenAI-compatible chat-completions API (for now the team's
+  self-hosted gateway endpoint); the LiteLLM proxy container is sunset for
+  this deployment.
+
+### Removed
+
+- `customizations/` (branding, configurator, and the filter file; the filter
+  logic lives in the bot), `deploy/open-webui.Dockerfile`, and
+  `start-open-webui.bat`.
+- The Windows prototype entirely: `setup-drive-search.bat`,
+  `authorize-drive-search.bat`, `start-drive-search.bat`, and the DPAPI token
+  code path. The project now targets Ubuntu only, and the Drive bot has no
+  Windows behavior to test or document.
+
 ## [0.2.4] - 2026-12-07
 
 ### Performance

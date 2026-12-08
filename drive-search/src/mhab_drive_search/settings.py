@@ -9,12 +9,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_SECRETS_DIRECTORY = (
-    REPOSITORY_ROOT / "backend" / "shared" / "secrets" / "drive-search"
-)
-DEFAULT_CACHE_DIRECTORY = (
-    REPOSITORY_ROOT / "backend" / "shared" / "cache" / "drive-search"
-)
+# Repository-local defaults for development runs; Compose and deployment
+# override these paths explicitly (named volumes on the Slack host).
+DEFAULT_SECRETS_DIRECTORY = REPOSITORY_ROOT / "state" / "drive-search"
+DEFAULT_CACHE_DIRECTORY = REPOSITORY_ROOT / "cache" / "drive-search"
 
 
 def _environment_path(name: str, default: Path) -> Path:
@@ -29,8 +27,7 @@ CONFIG_PATH = _environment_path(
     "MHAB_DRIVE_CONFIG_PATH", SECRETS_DIRECTORY / "config.env"
 )
 TOKEN_PATH = _environment_path(
-    "MHAB_DRIVE_TOKEN_PATH",
-    SECRETS_DIRECTORY / ("google-token.dpapi" if os.name == "nt" else "google-token.json"),
+    "MHAB_DRIVE_TOKEN_PATH", SECRETS_DIRECTORY / "google-token.json"
 )
 CACHE_DIRECTORY = _environment_path(
     "MHAB_DRIVE_CACHE_DIRECTORY", DEFAULT_CACHE_DIRECTORY

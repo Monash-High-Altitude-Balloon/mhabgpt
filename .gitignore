@@ -1,6 +1,13 @@
-backend/
+state/
+cache/
 drive-search/.venv/
 drive-search/.pytest_cache/
+slack-bot/.venv/
+slack-bot/.pytest_cache/
+deploy/.deploy-state
+deploy/.deploy-state.tmp.*
+deploy/.deploy.lock
+deploy/.deploy-paused
 **/__pycache__/
 *.pyc
 .env

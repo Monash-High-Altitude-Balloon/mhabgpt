@@ -2,8 +2,9 @@
 
 ## Standards first
 
-- Prefer documented Open WebUI features, official Google APIs, stable protocols,
-  and maintained upstream companion projects before writing custom code.
+- Prefer documented Slack and OpenAI-compatible (OpenCode Zen) features,
+  official Google APIs, stable protocols, and maintained upstream companion
+  projects before writing custom code.
 - Do not reimplement authentication, synchronization, parsing, retrieval,
   storage, or tool protocols when an upstream component satisfies the project
   requirements.

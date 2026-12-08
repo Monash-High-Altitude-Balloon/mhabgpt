@@ -1,4 +1,3 @@
-import importlib.util
 import threading
 import time
 from datetime import datetime, timezone
@@ -10,13 +9,6 @@ from mhab_drive_search.drive import DriveFile, DriveRepository
 from mhab_drive_search.metadata import MetadataCandidate
 from mhab_drive_search.service import RetrievalService
 from mhab_drive_search.settings import Settings
-
-
-FILTER_PATH = Path(__file__).resolve().parents[2] / "customizations" / "drive_grounding_filter.py"
-SPEC = importlib.util.spec_from_file_location("drive_grounding_filter_content", FILTER_PATH)
-FILTER_MODULE = importlib.util.module_from_spec(SPEC)
-assert SPEC and SPEC.loader
-SPEC.loader.exec_module(FILTER_MODULE)
 
 
 @pytest.fixture
@@ -199,77 +191,5 @@ def test_drive_content_search_builds_full_text_queries_and_skips_lock_files():
     assert hits == {"contacts": (2, 1)}
 
 
-class PlannerRequest:
-    class state:
-        pass
-
-
-@pytest.mark.anyio
-async def test_planner_requests_no_reasoning_and_answer_effort_is_optional(monkeypatch):
-    captured = {}
-
-    async def fake_generate(request, form_data, user, bypass_filter=False, bypass_system_prompt=False):
-        captured.update(form_data)
-        return {"choices": [{"message": {"content": '{"selected_file_ids":["a"],"search_queries":[]}'}}]}
-
-    import sys
-    import types
-
-    chat = types.ModuleType("open_webui.utils.chat")
-    chat.generate_chat_completion = fake_generate
-    models = types.ModuleType("open_webui.models.models")
-    users = types.ModuleType("open_webui.models.users")
-
-    class _Models:
-        @staticmethod
-        async def get_model_by_id(model_id):
-            return types.SimpleNamespace(base_model_id="qwen-flash-next")
-
-    class _Users:
-        @staticmethod
-        async def get_user_by_id(user_id):
-            return types.SimpleNamespace(id=user_id)
-
-    models.Models = _Models
-    users.Users = _Users
-    for name, module in {
-        "open_webui": types.ModuleType("open_webui"),
-        "open_webui.utils": types.ModuleType("open_webui.utils"),
-        "open_webui.models": types.ModuleType("open_webui.models"),
-        "open_webui.utils.chat": chat,
-        "open_webui.models.models": models,
-        "open_webui.models.users": users,
-    }.items():
-        monkeypatch.setitem(sys.modules, name, module)
-
-    grounding_filter = FILTER_MODULE.Filter()
-    selected, _ = await grounding_filter._plan_files(
-        "question",
-        [{"file_id": "a", "title": "A"}],
-        {"model": "mhab-gpt"},
-        PlannerRequest(),
-        {"id": "user"},
-    )
-    assert selected == ["a"]
-    assert captured["reasoning_effort"] == "none"
-    assert captured["model"] == "qwen-flash-next"
-
-    assert grounding_filter.valves.answer_reasoning_effort == "low"
-
-
-@pytest.mark.anyio
-async def test_answer_reasoning_valve_sets_effort_without_overriding_the_client(monkeypatch):
-    grounding_filter = FILTER_MODULE.Filter()
-    grounding_filter.valves.service_token = "test-service-token"
-
-    async def fake_stream(client, path, payload, progress_state):
-        if path.startswith("/candidates"):
-            return {"candidates": []}
-        return {"sources": []}
-
-    monkeypatch.setattr(grounding_filter, "_stream_sidecar", fake_stream)
-    body = {"messages": [{"role": "user", "content": "q"}]}
-    result = await grounding_filter.inlet(body)
-    assert result["reasoning_effort"] == "low"
-    explicit = {"messages": [{"role": "user", "content": "q"}], "reasoning_effort": "xhigh"}
-    assert (await grounding_filter.inlet(explicit))["reasoning_effort"] == "xhigh"
+# The planner-reasoning and answer-effort behavior of the retired Open WebUI
+# filter is now covered by slack-bot/tests (test_pipeline.py, test_zen.py).

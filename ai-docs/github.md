@@ -8,10 +8,10 @@ model aliases, account names) and credentials belong only in the private files
 listed below. CI runs a gitleaks secret scan over the full history on every
 push and pull request.
 
-For a replacement or migrated repository, use `main` as the initial branch. Before every push, inspect `git status` and
-confirm that no live file under
-`backend/`, `deploy/secrets/`, or `backups/` is staged and that `.env`, OAuth
-JSON, token, key, and database files are absent.
+For a replacement or migrated repository, use `main` as the initial branch.
+Before every push, inspect `git status` and confirm that no live file under
+`deploy/secrets/` or `backups/` is staged and that `.env`, OAuth JSON, token,
+key, and database files are absent.
 
 The GitHub setup requires only:
 
@@ -25,15 +25,23 @@ credential, or production secret to the maintainer or commit it to Git.
 
 ## Included automation
 
-`.github/workflows/ci.yml` runs the Linux test suite, compiles Python sources,
-and builds both container images for every pull request and `main` push.
+`.github/workflows/ci.yml` runs the sidecar and Slack bot test suites,
+compiles Python sources, and builds both container images for every pull
+request and `main` push.
+
+`.github/workflows/publish-main.yml` runs on every merge to `main` and
+publishes, for both images, the moving `main` tag plus an immutable
+`main-<shortsha>` tag (7-character SHA, identical to what
+`auto-deploy.sh` computes). Publish jobs are never cancelled mid-flight: the
+SHA the NUC poller decides to deploy must always exist in GHCR. This is the
+documented exception to "immutable release tags only" during the test phase.
 
 `.github/workflows/release.yml` runs only for `v*` tags. It first checks that
 the tag equals `v` plus the root `VERSION` and that `CHANGELOG.md` has that
 version's section, then uses GitHub's short-lived `GITHUB_TOKEN` to publish:
 
 ```text
-ghcr.io/<owner>/mhabgpt-open-webui:<tag>
+ghcr.io/<owner>/mhabgpt-slack-bot:<tag>
 ghcr.io/<owner>/mhabgpt-drive-search:<tag>
 ```
 
@@ -41,8 +49,9 @@ Finally it creates the GitHub release `MHAB-GPT vX.Y.Z` with the changelog
 section as its notes. No custom GitHub secret or long-lived registry token is
 needed for publishing.
 Package visibility should remain private. A server pulling private packages
-needs a narrowly scoped read-only GitHub credential stored by Docker on that
-server; it must never enter this repository.
+needs a narrowly scoped read-only GitHub credential (fine-grained,
+`Contents: read` + `Packages: read`) stored by Docker on that server; it must
+never enter this repository.
 
 Dependabot opens monthly update pull requests for GitHub Actions, Python, and
 Docker dependencies. These are proposals, not automatic production releases.
@@ -52,39 +61,44 @@ Docker dependencies. These are proposals, not automatic production releases.
 MHAB-GPT uses [Semantic Versioning](https://semver.org/). The root `VERSION`
 file is the single source of the current version:
 
-- `drive-search/pyproject.toml` carries the same version (a test enforces it);
-- the Open WebUI image ships `VERSION`, and the configurator names the preset
-  `MHAB-GPT vX.Y.Z`, which users see in the model list;
+- `drive-search/pyproject.toml` and `slack-bot/pyproject.toml` carry the same
+  version (a test enforces both);
+- the Slack bot reports the same version at startup metadata and is tagged
+  from it;
 - the release tag is `vX.Y.Z`; the release workflow refuses any other tag.
 
 Bump MAJOR for incompatible deployment or configuration changes, MINOR for new
 capabilities, and PATCH for fixes. To prepare a release, update `VERSION`,
-`drive-search/pyproject.toml` and a dated `CHANGELOG.md` section in one
+both `pyproject.toml` files and a dated `CHANGELOG.md` section in one
 commit, merge it with CI passing, then tag that commit.
 
 ## Release and promotion
 
+Merge deploys run continuously on the NUC during the test phase. To promote a
+pinned release:
+
 1. Create a branch and make code plus documentation changes together.
 2. Open a pull request and require CI to pass.
-3. Merge to `main` and deploy a candidate to staging.
+3. Merge to `main`; the poller deploys `main-<shortsha>` automatically.
 4. Complete the acceptance checklist in `deployment.md`.
 5. Create a signed or annotated release tag `vX.Y.Z` matching `VERSION`
-   (for example `git tag -a v0.2.0 -m "MHAB-GPT v0.2.0"`) and push it.
+   (for example `git tag -a v0.3.0 -m "MHAB-GPT v0.3.0"`) and push it.
 6. Wait for the GHCR images and the GitHub release to publish successfully.
-7. Set `IMAGE_TAG=v0.2.0` on staging and run `scripts/deploy-release.sh`.
-8. Back up production, set the same immutable tag, and deploy it.
-9. Record staging/production versions and results in `handoff.md`.
+7. Optionally set `IMAGE_TAG=v0.3.0` on the host and run
+   `scripts/deploy-release.sh` (the poller otherwise keeps following main).
+8. Record the host version and results in `handoff.md`.
 
 Production does not build source and does not deploy `latest`. Rollback selects
-the previous image tag and restores the matching pre-upgrade data backup when
-an upstream database migration is not backward-compatible.
+the previous image tag; the poller additionally rolls back automatically when
+a merge deploy fails health or smoke checks.
 
 ## Branch protection
 
-After the first successful push, protect `main` with:
+Protect `main` with:
 
 - pull requests required before merge;
-- the CI jobs required;
+- the CI jobs required (the poller treats origin/main HEAD as deployable, so
+  CI is its gate);
 - stale approvals dismissed after new commits;
 - force pushes and branch deletion disabled;
 - at least one reviewer when another maintainer is available.

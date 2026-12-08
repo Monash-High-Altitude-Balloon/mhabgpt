@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mhab-drive-search"
-version = "0.2.4"
+version = "0.3.0"
 description = "Read-only, live Google Drive retrieval for MHAB-GPT"
 requires-python = ">=3.11,<3.13"
 dependencies = [
