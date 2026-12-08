@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
-from conftest import FakeSidecar, FakeZen, _candidate, _source
+from conftest import FakeSidecar, FakeLLM, _candidate, _source
 
 from mhab_slack_bot.pipeline import (
     MARKER,
@@ -13,14 +13,15 @@ from mhab_slack_bot.pipeline import (
     RetrievalUnavailableError,
 )
 from mhab_slack_bot.settings import Settings
-from mhab_slack_bot.zen import ZenError
+from mhab_slack_bot.llm import ModelError
 
 
 def _settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "SLACK_BOT_TOKEN": "xoxb-test",
         "SLACK_APP_TOKEN": "xapp-test",
-        "OPENCODE_API_KEY": "test-key",
+        "LLM_BASE_URL": "https://gateway.example.test/v1",
+        "LLM_API_KEY": "test-key",
         "MHAB_DRIVE_SERVICE_TOKEN": "test-service-token",
     }
     values.update(overrides)
@@ -29,10 +30,10 @@ def _settings(**overrides: Any) -> Settings:
 
 def _pipeline(
     sidecar: FakeSidecar,
-    zen: FakeZen,
+    llm: FakeLLM,
     **overrides: Any,
 ) -> RetrievalPipeline:
-    return RetrievalPipeline(_settings(**overrides), zen, client=sidecar.transport())
+    return RetrievalPipeline(_settings(**overrides), llm, client=sidecar.transport())
 
 
 def test_contract_pinned_by_the_sidecar_schemas():
@@ -65,7 +66,7 @@ def test_contract_pinned_by_the_sidecar_schemas():
 @pytest.mark.anyio
 async def test_happy_path_retrieves_then_answers_with_cited_evidence():
     sidecar = FakeSidecar()
-    zen = FakeZen(
+    llm = FakeLLM(
         replies=[
             '{"selected_file_ids":["file-a"],"search_queries":[]}',
             "Per Procedure file-a (2026-11-30), purge monthly — see the URL.",
@@ -76,7 +77,7 @@ async def test_happy_path_retrieves_then_answers_with_cited_evidence():
     async def status(description: str) -> None:
         statuses.append(description)
 
-    pipeline = _pipeline(sidecar, zen)
+    pipeline = _pipeline(sidecar, llm)
     answer = await pipeline.answer(
         [{"role": "user", "content": "what is the purge procedure?"}], status=status
     )
@@ -91,7 +92,7 @@ async def test_happy_path_retrieves_then_answers_with_cited_evidence():
     }
 
     # Planner ran with no reasoning; the answer inherited its evidence message.
-    planner_call, answer_call = zen.calls
+    planner_call, answer_call = llm.calls
     assert planner_call["reasoning_effort"] == "none"
     assert planner_call["max_tokens"] == 500
     assert answer_call["reasoning_effort"] == "low"
@@ -111,7 +112,7 @@ async def test_planner_expanded_queries_trigger_one_replanning_round():
         ],
         sources=[_source("file-a"), _source("file-b")],
     )
-    zen = FakeZen(
+    llm = FakeLLM(
         replies=[
             # First plan asks for an expansion query...
             '{"selected_file_ids":["file-a"],"search_queries":["payload"]}',
@@ -120,7 +121,7 @@ async def test_planner_expanded_queries_trigger_one_replanning_round():
             "answer",
         ]
     )
-    pipeline = _pipeline(sidecar, zen)
+    pipeline = _pipeline(sidecar, llm)
     await pipeline.answer([{"role": "user", "content": "payload mass?"}])
 
     assert sidecar.requests[1][1]["queries"] == ["payload mass?", "payload"]
@@ -147,8 +148,8 @@ async def test_planner_json_repair_accepts_fenced_and_wrapped_output():
 @pytest.mark.anyio
 async def test_broken_planner_falls_back_to_shortlist_order():
     sidecar = FakeSidecar(candidates=[_candidate("file-a"), _candidate("file-b", 9.0)])
-    zen = FakeZen(replies=["the planner said no", "answer"])
-    pipeline = _pipeline(sidecar, zen)
+    llm = FakeLLM(replies=["the planner said no", "answer"])
+    pipeline = _pipeline(sidecar, llm)
     await pipeline.answer([{"role": "user", "content": "anything?"}])
     assert sidecar.requests[-1][1]["file_ids"] == ["file-a", "file-b"]
 
@@ -156,13 +157,13 @@ async def test_broken_planner_falls_back_to_shortlist_order():
 @pytest.mark.anyio
 async def test_planner_never_selects_invented_ids():
     sidecar = FakeSidecar(candidates=[_candidate("file-a")])
-    zen = FakeZen(
+    llm = FakeLLM(
         replies=[
             '{"selected_file_ids":["invented"],"search_queries":[]}',
             "answer",
         ]
     )
-    pipeline = _pipeline(sidecar, zen)
+    pipeline = _pipeline(sidecar, llm)
     await pipeline.answer([{"role": "user", "content": "anything?"}])
     assert sidecar.requests[-1][1]["file_ids"] == ["file-a"]  # fallback order
 
@@ -170,11 +171,11 @@ async def test_planner_never_selects_invented_ids():
 @pytest.mark.anyio
 async def test_fail_closed_when_the_sidecar_returns_5xx():
     sidecar = FakeSidecar(fail_with=503)
-    zen = FakeZen(replies=[])
-    pipeline = _pipeline(sidecar, zen)
+    llm = FakeLLM(replies=[])
+    pipeline = _pipeline(sidecar, llm)
     with pytest.raises(RetrievalUnavailableError):
         await pipeline.answer([{"role": "user", "content": "anything?"}])
-    assert zen.calls == []  # never generated an answer without evidence
+    assert llm.calls == []  # never generated an answer without evidence
 
 
 @pytest.mark.anyio
@@ -187,8 +188,8 @@ async def test_fail_closed_when_the_sidecar_refuses_connection():
         def _fail(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError("sidecar unavailable", request=request)
 
-    zen = FakeZen(replies=[])
-    pipeline = RetrievalPipeline(_settings(), zen, client=DeadTransport())
+    llm = FakeLLM(replies=[])
+    pipeline = RetrievalPipeline(_settings(), llm, client=DeadTransport())
     with pytest.raises(RetrievalUnavailableError):
         await pipeline.answer([{"role": "user", "content": "anything?"}])
 
@@ -197,11 +198,11 @@ async def test_fail_closed_when_the_sidecar_refuses_connection():
 async def test_empty_shortlist_produces_not_found_evidence_without_selection():
     sidecar = FakeSidecar(candidates=[])
     sidecar.progress_events = []
-    zen = FakeZen(replies=["answer"])
-    pipeline = _pipeline(sidecar, zen)
+    llm = FakeLLM(replies=["answer"])
+    pipeline = _pipeline(sidecar, llm)
     await pipeline.answer([{"role": "user", "content": "anything?"}])
     assert [path for path, _ in sidecar.requests] == ["/candidates/stream"]
-    grounding = zen.calls[0]["messages"][1]["content"]
+    grounding = llm.calls[0]["messages"][1]["content"]
     assert "No metadata candidates matched the question." in grounding
 
 
@@ -211,7 +212,7 @@ async def test_one_followup_round_when_the_first_selection_has_no_evidence():
         candidates=[_candidate("primary"), _candidate("secondary", 9.0)],
         sources=[],
     )
-    zen = FakeZen(
+    llm = FakeLLM(
         replies=[
             '{"selected_file_ids":["primary"],"search_queries":[]}',
             "answer",
@@ -241,7 +242,7 @@ async def test_one_followup_round_when_the_first_selection_has_no_evidence():
 
     original_handler = sidecar.handler
     sidecar.handler = handler  # type: ignore[method-assign]
-    pipeline = _pipeline(sidecar, zen, MAX_SELECTED_FILES=1)
+    pipeline = _pipeline(sidecar, llm, MAX_SELECTED_FILES=1)
     await pipeline.answer([{"role": "user", "content": "anything?"}])
 
     selected_calls = [call for call in sidecar.requests if call[0] == "/retrieve/selected/stream"]
@@ -249,11 +250,11 @@ async def test_one_followup_round_when_the_first_selection_has_no_evidence():
 
 
 @pytest.mark.anyio
-async def test_zen_failure_propagates_as_model_error_not_silence():
+async def test_llm_failure_propagates_as_model_error_not_silence():
     sidecar = FakeSidecar()
-    zen = FakeZen(error=ZenError("Zen call failed after 5 retries: HTTP 429", attempts=6, retries=5))
-    pipeline = _pipeline(sidecar, zen)
-    with pytest.raises(ZenError):
+    llm = FakeLLM(error=ModelError("LLM call failed after 5 retries: HTTP 429", attempts=6, retries=5))
+    pipeline = _pipeline(sidecar, llm)
+    with pytest.raises(ModelError):
         await pipeline.answer([{"role": "user", "content": "anything?"}])
 
 
@@ -267,7 +268,7 @@ async def test_health_probe_reports_sidecar_state():
         return FakeSidecar.handler(healthy, request)
 
     healthy.handler = handler  # type: ignore[method-assign]
-    pipeline = _pipeline(healthy, FakeZen())
+    pipeline = _pipeline(healthy, FakeLLM())
     assert await pipeline.health_ok() is True
 
     class DeadTransport(httpx.AsyncClient):
@@ -278,5 +279,5 @@ async def test_health_probe_reports_sidecar_state():
                 )
             )
 
-    pipeline = RetrievalPipeline(_settings(), FakeZen(), client=DeadTransport())
+    pipeline = RetrievalPipeline(_settings(), FakeLLM(), client=DeadTransport())
     assert await pipeline.health_ok() is False

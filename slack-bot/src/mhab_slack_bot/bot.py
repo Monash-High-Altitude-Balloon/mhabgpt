@@ -9,7 +9,7 @@ from typing import Any
 
 from .pipeline import RetrievalUnavailableError, StatusCallback, Turn, trim_history
 from .settings import Settings
-from .zen import ZenError
+from .llm import ModelError
 
 
 logger = logging.getLogger(__name__)
@@ -19,8 +19,9 @@ RETRIEVAL_FAILURE_NOTICE = (
     "Please try again; if it keeps failing, the Drive sidecar needs attention."
 )
 MODEL_BUSY_NOTICE_TEMPLATE = (
-    "⚠️ The free model is busy or rate-limited right now, so there is no grounded "
-    "answer yet (retried {retries} time(s)). Please try again in a few minutes."
+    "⚠️ The model gateway is busy or rate-limited right now, so there is no "
+    "grounded answer yet (retried {retries} time(s)). Please try again in a "
+    "few minutes."
 )
 GENERIC_FAILURE_NOTICE = "⚠️ Something went wrong while answering this question. Please try again."
 STILL_WORKING_NOTICE = "Still working on the previous question in this thread — one moment."
@@ -33,19 +34,14 @@ class BotState:
     websocket_connected: bool = False
     drive_service_ok: bool = False
     last_answer_at: str | None = None
-    # Model backend health: the CLI backend reports its OpenCode server.
-    model_backend: str = "http"
-    model_backend_ok: bool = True
     _drive_probe_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def as_dict(self) -> dict[str, Any]:
-        healthy = self.websocket_connected and self.drive_service_ok and self.model_backend_ok
+        healthy = self.websocket_connected and self.drive_service_ok
         return {
             "status": "ok" if healthy else "degraded",
             "websocket_connected": self.websocket_connected,
             "drive_service_ok": self.drive_service_ok,
-            "model_backend": self.model_backend,
-            "model_backend_ok": self.model_backend_ok,
             "last_answer_at": self.last_answer_at,
         }
 
@@ -150,9 +146,9 @@ class MhabSlackBot:
             self.state.drive_service_ok = False
             await self._post(channel, thread_ts, RETRIEVAL_FAILURE_NOTICE)
             return
-        except ZenError as exc:
+        except ModelError as exc:
             await status.finish()
-            logger.warning("Zen failure after retries: %s", exc)
+            logger.warning("Model gateway failure after retries: %s", exc)
             await self._post(
                 channel, thread_ts, MODEL_BUSY_NOTICE_TEMPLATE.format(retries=exc.retries)
             )

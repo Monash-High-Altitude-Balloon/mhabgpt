@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from conftest import FakeSidecar, FakeZen
+from conftest import FakeSidecar, FakeLLM
 
 from mhab_slack_bot.bot import (
     RETRIEVAL_FAILURE_NOTICE,
@@ -20,7 +20,8 @@ def _settings(**overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "SLACK_BOT_TOKEN": "xoxb-test",
         "SLACK_APP_TOKEN": "xapp-test",
-        "OPENCODE_API_KEY": "test-key",
+        "LLM_BASE_URL": "https://gateway.example.test/v1",
+        "LLM_API_KEY": "test-key",
         "MHAB_DRIVE_SERVICE_TOKEN": "test-service-token",
     }
     values.update(overrides)
@@ -56,14 +57,14 @@ class FakeSlack:
 
 def _bot(
     sidecar: FakeSidecar | None = None,
-    zen: FakeZen | None = None,
+    llm: FakeLLM | None = None,
     slack: FakeSlack | None = None,
     **settings_overrides: Any,
 ) -> tuple[MhabSlackBot, FakeSlack]:
     settings = _settings(**settings_overrides)
     slack = slack or FakeSlack()
     pipeline = RetrievalPipeline(
-        settings, zen or FakeZen(), client=(sidecar or FakeSidecar()).transport()
+        settings, llm or FakeLLM(), client=(sidecar or FakeSidecar()).transport()
     )
     state = BotState()
     bot = MhabSlackBot(settings, pipeline, slack, state)
@@ -115,13 +116,13 @@ async def test_mention_gets_a_thread_reply_and_clean_history():
         {"ts": "0.000200", "user": "UBOT", "bot_id": "B1", "text": "Purge monthly (Procedure v2, 2026-11-01)."},
         {"ts": "1.000100", "user": "U1", "text": "<@UBOT> and the payload mass?"},
     ]
-    zen = FakeZen(
+    llm = FakeLLM(
         replies=[
             '{"selected_file_ids":["file-a"],"search_queries":[]}',
             "Payload mass is 2,400 g per Procedure file-a.",
         ]
     )
-    bot, slack = _bot(zen=zen, slack=slack)
+    bot, slack = _bot(llm=llm, slack=slack)
     await bot.handle_event(_mention("and the payload mass?"))
 
     texts = [post["text"] for post in slack.posts]
@@ -130,7 +131,7 @@ async def test_mention_gets_a_thread_reply_and_clean_history():
     assert all(post.get("thread_ts") == "1.000100" for post in slack.posts)
 
     # The previous bot answer became assistant history with mentions stripped.
-    history = zen.calls[1]["messages"][-2:]
+    history = llm.calls[1]["messages"][-2:]
     assert history[0] == {"role": "assistant", "content": "Purge monthly (Procedure v2, 2026-11-01)."}
     assert history[1] == {"role": "user", "content": "and the payload mass?"}
     # The status message is edited during progress and deleted before the answer.
@@ -149,10 +150,10 @@ async def test_sidecar_failure_posts_visible_fail_closed_error():
 async def test_status_message_survives_a_broken_slack_api():
     slack = FakeSlack()
     slack.fail_post = True  # even the status message cannot be created
-    zen = FakeZen(replies=['{"selected_file_ids":["file-a"],"search_queries":[]}', "answer"])
-    bot, slack = _bot(zen=zen, slack=slack)
+    llm = FakeLLM(replies=['{"selected_file_ids":["file-a"],"search_queries":[]}', "answer"])
+    bot, slack = _bot(llm=llm, slack=slack)
     await bot.handle_event(_mention())  # must not raise
-    assert zen.calls  # retrieval and answer still ran
+    assert llm.calls  # retrieval and answer still ran
 
 
 @pytest.mark.anyio

@@ -18,18 +18,16 @@ Ubuntu Slack host unless stated. Commands run from `/opt/mhabgpt/deploy`.
 
 Check `docker compose logs slack-bot`:
 
-- `OpenCode CLI call failed (provider.free-limit …); retry …` (or the Zen
-  equivalent `Zen call failed (HTTP 429 (FreeUsageLimitError))`) — the
-  free-tier limit. Retries are logged; when exhausted the bot posts a
-  friendly error. Raise `ZEN_MAX_RETRIES`/`ZEN_RETRY_MAX_SECONDS` if limit
-  storms are routine, or set `MODEL_BACKEND=http` to use a Zen key instead.
-- `OpenCode CLI server did not become ready` at bot startup — the in-container
-  `opencode serve` child failed; check the container has outbound 443 to
-  `opencode.ai` and enough memory (the binary is large).
-- A Zen HTTP 400 (or CLI `provider.no-route` error) naming the model — the
-  free model id changed upstream; check `docker compose exec slack-bot
-  opencode models | grep -- -free` (or `GET $ZEN_BASE_URL/models` on the
-  `http` backend) and update `SLACK_ANSWER_MODEL` / `SLACK_PLANNER_MODEL`.
+- `LLM call failed (HTTP 429 …); retry …` or `LLM call failed (HTTP 500 …)`
+  — a gateway rate limit or an upstream blip (the self-hosted gateway can
+  answer `litellm … Connection error` as a 500). Retries are logged; when
+  exhausted the bot posts a friendly error naming the retry count. Raise
+  `LLM_MAX_RETRIES`/`LLM_RETRY_MAX_SECONDS` if storms are routine.
+- A 401 — `LLM_API_KEY` is absent, wrong, or spent; a pre-paid key that ran
+  out behaves like a permanent auth failure.
+- An HTTP 400 naming the model — the gateway renamed or dropped the model
+  id; check `GET $LLM_BASE_URL/models` on the gateway and update
+  `SLACK_ANSWER_MODEL` / `SLACK_PLANNER_MODEL`.
 - A posted fail-closed error — retrieval failed; see the sidecar next.
 
 ## “Drive retrieval failed” in-thread
@@ -84,7 +82,7 @@ lives only in the host's Docker config, never in `.env`.
 
 `Settings` validation failures exit at startup: a token without its `xoxb-` /
 `xapp-` prefix, a public `MHAB_DRIVE_SERVICE_URL` host, an empty
-`OPENCODE_API_KEY`, or a bad enum. `docker compose logs slack-bot` shows the
+`LLM_BASE_URL` or `LLM_API_KEY`, or a bad enum. `docker compose logs slack-bot` shows the
 pydantic error naming the variable.
 
 ## Port 8091/8092 already in use (development workstation)

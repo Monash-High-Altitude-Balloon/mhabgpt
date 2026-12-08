@@ -18,8 +18,8 @@ Two supported operating modes share the same source:
 
 - **Slack deployment (primary):** Docker Compose on the MHAB NUC in the home
   DMZ. The bot keeps an outbound-only posture: Slack Socket Mode (WSS),
-  OpenCode Zen free models, Google Drive API, and a systemd-timer
-  poll-merge auto-deploy from GitHub. See
+  self-hosted OpenAI-compatible LLM gateway, Google Drive API, and a
+  systemd-timer poll-merge auto-deploy from GitHub. See
   [Server deployment](ai-docs/deployment.md).
 - **Windows prototype (sidecar-only):** the batch launchers install and run
   the Drive sidecar locally on loopback for development.
@@ -35,7 +35,7 @@ Two supported operating modes share the same source:
    read the cited in-thread answer.
 
 See the [Google Drive integration](ai-docs/integrations/google-drive-search.md)
-and [OpenCode model integration](ai-docs/integrations/opencode-zen.md).
+and [LLM gateway integration](ai-docs/integrations/llm-gateway.md).
 
 The current version is in [`VERSION`](VERSION); release notes are in
 [`CHANGELOG.md`](CHANGELOG.md) and on the repository's GitHub releases. Every

@@ -6,10 +6,10 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 | Item | State |
 | --- | --- |
-| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, CLI/Zen model backends, health endpoint, 52 tests |
+| Slack bot (`slack-bot/`) | Implemented: Socket Mode handler, ported retrieval pipeline, raw OpenAI-compatible LLM gateway client, health endpoint, 42 tests |
 | Open WebUI | Fully retired in `0.3.0` (service, image, customizations, volume, NPM) |
 | Windows prototype | Removed in `0.3.0`; the project is Ubuntu-only |
-| LiteLLM gateway | Sunset for this deployment; Zen is called directly |
+| LiteLLM gateway | Sunset for this deployment; the model gateway is called directly |
 | Compose and scripts | Two-service `deploy/compose.yaml`; preflight/smoke/backup updated; `auto-deploy.sh` + systemd units added |
 | GitHub workflows | CI (both suites + both images), `publish-main.yml` (merge tags), `release.yml` (tag publish) |
 | GitHub repository | `Monash-High-Altitude-Balloon/mhabgpt` (public) |
@@ -20,10 +20,10 @@ Last updated: 2026-12-07 (Australia/Sydney)
 ## Current pinned versions
 
 - Python base for both images: `python:3.11-slim-bookworm`
-- OpenCode CLI baked into the bot image: `2.4.5` (pinned release binary +
-  SHA256 in `slack-bot/Dockerfile`)
-- Models: env-configurable free ids (`mimo-v2.6-flash-free` default for
-  planner and answer), called via the OpenCode CLI by default
+- Models: env-configurable gateway ids (`qwen-flash-next` default for
+  planner and answer), called through the team's self-hosted
+  OpenAI-compatible gateway (`LLM_BASE_URL`, pre-paid key) until a
+  NUC-resident local LLM replaces it
 - Deployment model: two stateless containers on one Ubuntu 24.04 NUC; the
   sidecar volumes are the only durable state
 
@@ -33,8 +33,8 @@ Last updated: 2026-12-07 (Australia/Sydney)
 - OAuth scope is exactly `drive.readonly` and the root folder is fixed server-side.
 - The metadata index contains no descriptions, bodies, chunks, or embeddings.
 - Every answered Slack question retrieves before generation and fails closed.
-- Nothing is published on the NUC; all connections (Slack, Zen, Google,
-  GitHub, GHCR) are outbound 443.
+- Nothing is published on the NUC; all connections (Slack, LLM gateway,
+  Google, GitHub, GHCR) are outbound 443.
 - Runtime secrets, caches, logs, and backups remain outside Git.
 
 ## Next actions
@@ -53,10 +53,12 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 - No Docker on this workspace: GitHub CI confirms both images build on
   Ubuntu 24.04; live Compose behavior requires the NUC.
-- Free model ids may be renamed upstream; ids are env-configurable and
+- Gateway model ids may be renamed upstream; ids are env-configurable and
   the bot fails with a friendly error, not silence.
-- The in-OpenCode free quota is generous but unpublished; the NUC acceptance
-  run is the real measurement. `MODEL_BACKEND=http` remains the fallback.
+- The gateway is a pre-paid $100 USD key from the team's self-hosted
+  endpoint; its upstream blips (HTTP 500) are covered by the retry policy,
+  but the acceptance run measures real latency. A NUC-resident local LLM
+  is the eventual replacement.
 - Slack message history holds real-data excerpts (accepted test-phase TOS).
 - Python 3.11 remains supported, but `google.api_core` warns that new releases
   will drop it after 2027-10-24. Validate and adopt Python 3.12 before then.

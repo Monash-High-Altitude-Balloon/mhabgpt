@@ -11,7 +11,7 @@ placeholders or non-secret defaults.
 | Concern | Slack deployment (Compose) | Windows prototype (sidecar only) |
 | --- | --- | --- |
 | Image selection | `deploy/.env` (`IMAGE_*`) | batch launchers (local build) |
-| Slack and Zen settings | `deploy/secrets/slack-bot.env` | not applicable |
+| Slack and model gateway settings | `deploy/secrets/slack-bot.env` | not applicable |
 | Drive settings | `deploy/secrets/drive-search.env` | `backend/shared/secrets/drive-search/config.env` |
 | Google OAuth client | `deploy/secrets/google-oauth-client.json` | path named by Drive settings |
 | Google OAuth token | `drive-search-state` named volume | `backend/shared/secrets/drive-search/google-token.dpapi` |
@@ -36,40 +36,37 @@ and must be mode `0600` on Linux. The poll-merge auto-deployer overrides
 
 Copy `deploy/secrets/slack-bot.env.example` to `deploy/secrets/slack-bot.env`
 (mode `0600`). All values are read from the environment; there is no config
-file. The bot refuses to start with an empty Slack token or Drive service
-token; the OpenCode key is required only for `MODEL_BACKEND=http`.
+file. The bot refuses to start with an empty Slack token, Drive service
+token, `LLM_BASE_URL`, or `LLM_API_KEY`.
 
 | Variable | Default/constraint | Purpose |
 | --- | --- | --- |
 | `SLACK_BOT_TOKEN` | required; `xoxb-` | Bot token (Socket Mode app) |
 | `SLACK_APP_TOKEN` | required; `xapp-` | App-level token with `connections:write` |
-| `MODEL_BACKEND` | `cli` | `cli` (bundled OpenCode CLI, keyless free tier) or `http` (direct Zen API) |
-| `OPENCODE_API_KEY` | required only for `http` | OpenCode Zen API key |
-| `OPENCODE_SERVER_URL` | `http://127.0.0.1:4096` | Loopback `opencode serve` for the CLI backend |
-| `OPENCODE_AGENT` | `mhab-chat` | No-tools chat agent shipped in the bot image |
-| `SLACK_PLANNER_MODEL` | `mimo-v2.6-flash-free` | Model for file selection (bare or `opencode/…` id) |
-| `SLACK_ANSWER_MODEL` | `mimo-v2.6-flash-free` | Model for the grounded answer |
+| `LLM_BASE_URL` | required; https, ends in `/v1` | OpenAI-compatible chat-completions API base |
+| `LLM_API_KEY` | required | Gateway key (Bearer); pre-paid, from the gateway owner |
+| `SLACK_PLANNER_MODEL` | `qwen-flash-next` | Model for file selection |
+| `SLACK_ANSWER_MODEL` | `qwen-flash-next` | Model for the grounded answer |
 | `MHAB_DRIVE_SERVICE_URL` | `http://drive-search:8091`; loopback/Compose host | Sidecar endpoint (never a public host) |
 | `MHAB_DRIVE_SERVICE_TOKEN` | required; matches the sidecar | Bearer credential to the sidecar |
 | `MHAB_DRIVE_TIMEOUT_SECONDS` | `120`; 5-180 | Sidecar call timeout |
 | `SLACK_ALLOWED_CHANNEL_IDS` | empty (test phase) | Comma-separated `C…` IDs; empty allows all |
 | `SLACK_ALLOWED_USER_IDS` | empty (test phase) | Comma-separated `U…` DM allowlist; empty allows all |
 | `SLACK_NON_ALLOWED_BEHAVIOR` | `silent` | `silent` or `reply` for non-allowlisted channels |
-| `PLANNER_REASONING_EFFORT` | `none` | Reasoning for the file-selection call |
+| `PLANNER_REASONING_EFFORT` | `none` | Reasoning for the file-selection call (`none`, `low`, `medium`, `xhigh`, or empty to omit) |
 | `ANSWER_REASONING_EFFORT` | `low` | Reasoning for the grounded answer |
 | `MAX_HISTORY_TOKENS` | `6000`; 1000-24000 | Thread-history budget (estimated tokens) |
 | `CANDIDATE_LIMIT` | `50`; 10-100 | Metadata shortlist size |
 | `MAX_SELECTED_FILES` | `5`; 1-10 | Maximum files the planner may select |
-| `ZEN_BASE_URL` | `https://opencode.ai/zen/v1` | OpenAI-compatible API base |
-| `ZEN_TIMEOUT_SECONDS` | `120`; 5-600 | Per Zen call |
-| `ZEN_MAX_RETRIES` | `5`; 0-12 | Retries for 408/429/5xx |
-| `ZEN_RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base |
-| `ZEN_RETRY_MAX_SECONDS` | `90`; 1-600 | Backoff ceiling |
+| `LLM_TIMEOUT_SECONDS` | `120`; 5-600 | Per gateway call |
+| `LLM_MAX_RETRIES` | `5`; 0-12 | Retries for 408/429/5xx |
+| `LLM_RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base |
+| `LLM_RETRY_MAX_SECONDS` | `90`; 1-600 | Backoff ceiling |
 | `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
 | `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
 
-Model IDs change on the Zen free tier; a renamed `*-free` id only needs an
-env edit and restart, never a rebuild.
+Model IDs are gateway-specific; a renamed model only needs an env edit and
+restart, never a rebuild.
 
 ## Drive sidecar variables
 

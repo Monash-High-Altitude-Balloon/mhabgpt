@@ -8,12 +8,10 @@ from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
 from slack_bolt.app.async_app import AsyncApp
 
 from .bot import BotState, MhabSlackBot, refresh_drive_health
-from .cli import OpencodeCliClient
 from .health import serve_health
+from .llm import LLMClient
 from .pipeline import RetrievalPipeline
-from .server import OpenCodeServer, ensure_server_credentials
 from .settings import get_settings
-from .zen import ZenClient
 
 
 logger = logging.getLogger(__name__)
@@ -39,18 +37,8 @@ def register_handlers(app: AsyncApp, bot: MhabSlackBot) -> None:
 async def run() -> None:
     settings = get_settings()
     state = BotState()
-
-    server: OpenCodeServer | None = None
-    if settings.model_backend == "cli":
-        ensure_server_credentials()
-        server = OpenCodeServer(settings)
-        await server.start()
-        state.model_backend = "cli"
-        state.model_backend_ok = True
-        model_client: object = OpencodeCliClient(settings)
-    else:
-        model_client = ZenClient(settings)
-    pipeline = RetrievalPipeline(settings, model_client)  # type: ignore[arg-type]
+    llm = LLMClient(settings)
+    pipeline = RetrievalPipeline(settings, llm)
 
     app = AsyncApp(
         token=settings.slack_bot_token,
@@ -89,8 +77,6 @@ async def run() -> None:
                 await refresh_drive_health(bot)
             except Exception:
                 state.drive_service_ok = False
-            if server is not None:
-                state.model_backend_ok = server.ready and await server.health()
 
     probe = asyncio.create_task(health_probe())
     try:
@@ -119,9 +105,7 @@ async def run() -> None:
             await handler.close_async()
         await runner.cleanup()
         await pipeline.aclose()
-        await model_client.aclose()  # type: ignore[attr-defined]
-        if server is not None:
-            await server.stop()
+        await llm.aclose()
 
 
 def main() -> None:

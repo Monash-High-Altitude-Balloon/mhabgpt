@@ -62,5 +62,5 @@ volumes:
 networks:
   retrieval:
     # Unpublished but not `internal`: both services need outbound access
-    # (Google APIs, slack.com WSS, opencode.ai), and nothing is published
-    # to the host in the outbound-only DMZ posture.
+    # (Google APIs, slack.com WSS, the LLM gateway host), and nothing is
+    # published to the host in the outbound-only DMZ posture.

@@ -56,8 +56,8 @@ them like any other merge. Do not auto-merge major bumps without reading
 upstream notes.
 
 Slack Socket Mode protocol and `slack-bolt` upgrades are low-risk glue; the
-contract that matters is the sidecar's SSE endpoints and Zen's
-chat-completions schema, both pinned by tests.
+contract that matters is the sidecar's SSE endpoints and the gateway's
+OpenAI chat-completions schema, both pinned by tests.
 
 ## Rollback
 

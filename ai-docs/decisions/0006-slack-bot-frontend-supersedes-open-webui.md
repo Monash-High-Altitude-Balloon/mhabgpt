@@ -25,6 +25,12 @@ retrieve-before-generate pipeline previously implemented by the Open WebUI
 inlet filter, calls the unchanged read-only Drive sidecar over the Compose
 network, and calls **OpenCode Zen** free models directly
 (`opencode.ai/zen/v1`, OpenAI-compatible), retiring the LiteLLM gateway.
+(Amended 2026-12-08, unreleased `0.3.0`: the free `*-free` tier proved
+unusable for external bot traffic — proxy-shaped calls were rate-limited to
+the first attempt — so the same OpenAI-compatible call shape now targets the
+team's self-hosted gateway endpoint via `LLM_BASE_URL`/`LLM_API_KEY`. The
+decision to call an OpenAI-compatible API directly, retiring LiteLLM,
+stands.)
 
 Alternatives considered:
 

@@ -14,18 +14,14 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   planner file selection, evidence retrieval, fail-closed behavior) and posts
   answers in-thread, editing one status message through the sidecar's SSE
   progress phases. Slack Socket Mode keeps the NUC outbound-only.
-- Model calls default to the **OpenCode CLI backend**: the bot image bakes
-  the pinned `opencode` release binary, starts a loopback `opencode serve`
-  at boot, and runs every planner/answer call through `opencode run` with
-  the `mhab-chat` agent — a custom system prompt on a coding-shaped session
-  (tools and step budget kept, because OpenCode's backend rate-limits
-  stripped-down proxy-shaped sessions on free models harder). The free
-  `*-free` tier is an in-OpenCode benefit (keyless, much larger quota than
-  external HTTP clients get);
-  `MODEL_BACKEND=http` keeps the direct Zen `/chat/completions` path with
-  `OPENCODE_API_KEY` as fallback. Both share the retry/backoff policy and
-  fail closed with a friendly in-thread error.
-- A loopback `/health` endpoint (Socket Mode, sidecar, model-backend and
+- Model calls go to a raw **OpenAI-compatible chat-completions gateway**
+  (`LLM_BASE_URL` + `LLM_API_KEY`, standard `chat.completion` JSON, no SDK):
+  for the test phase, the team's self-hosted endpoint with a pre-paid key and
+  `qwen-flash-next` in both model slots (planner `reasoning_effort=none`,
+  answers `low`), until a NUC-resident local LLM replaces it. Any
+  OpenAI-compatible base URL works. Calls retry 408/429/5xx with exponential
+  backoff plus jitter and fail closed with a friendly in-thread error.
+- A loopback `/health` endpoint (Socket Mode, sidecar, and
   last-answer status) for the Compose healthcheck.
 - `deploy/secrets/slack-bot.env.example` and a Compose `slack-bot` service.
 - `:main` and immutable `:main-<shortsha>` images published on every merge to
@@ -40,9 +36,10 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   mandatory filter file, `open-webui` image, `open-webui-data` volume,
   published port, and Nginx Proxy Manager): the Slack bot is the front end.
   `deploy/.env` no longer needs the WebUI variables.
-- The answer backend moved from the self-hosted LiteLLM gateway to OpenCode
-  free models (CLI by default, direct Zen HTTP as fallback); the LiteLLM
-  proxy is sunset for this deployment.
+- The answer backend moved from the self-hosted LiteLLM proxy container to a
+  direct OpenAI-compatible chat-completions API (for now the team's
+  self-hosted gateway endpoint); the LiteLLM proxy container is sunset for
+  this deployment.
 
 ### Removed
 

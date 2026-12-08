@@ -51,7 +51,7 @@ systemctl list-timers 'mhabgpt-deploy*' # next scheduled tick
 ```
 
 Bot log lines worth knowing: `Socket Mode connected`,
-`Zen call failed (…); retry n/…`, and per-question pipeline progress.
+`LLM call failed (…); retry n/…`, and per-question pipeline progress.
 
 ## Normal use
 

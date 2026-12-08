@@ -28,24 +28,18 @@ class Settings(BaseSettings):
     mhab_drive_service_token: str = ""
     mhab_drive_timeout_seconds: float = Field(default=120.0, ge=5.0, le=180.0)
 
-    # Model backend: "cli" runs the bundled OpenCode CLI against an
-    # in-container `opencode serve` (the free in-OpenCode tier, keyless);
-    # "http" calls the OpenCode Zen OpenAI-compatible API directly.
-    model_backend: str = "cli"
-
-    # OpenCode Zen (OpenAI-compatible chat completions, free-tier models).
-    zen_base_url: str = "https://opencode.ai/zen/v1"
-    opencode_api_key: str = ""
-    # OpenCode CLI backend: loopback server that `opencode run` calls.
-    opencode_cli_path: str = "opencode"
-    opencode_server_url: str = "http://127.0.0.1:4096"
-    opencode_agent: str = "mhab-chat"
-    slack_planner_model: str = "mimo-v2.6-flash-free"
-    slack_answer_model: str = "mimo-v2.6-flash-free"
-    zen_timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
-    zen_max_retries: int = Field(default=5, ge=0, le=12)
-    zen_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
-    zen_retry_max_seconds: float = Field(default=90.0, ge=1.0, le=600.0)
+    # Model gateway: a raw OpenAI-compatible chat-completions API. The
+    # production gateway is the team's self-hosted endpoint (a $100 USD
+    # pre-paid key) until a NUC-resident local LLM replaces it; any standard
+    # OpenAI-compatible base URL works, OpenCode Zen included.
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    slack_planner_model: str = "qwen-flash-next"
+    slack_answer_model: str = "qwen-flash-next"
+    llm_timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
+    llm_max_retries: int = Field(default=5, ge=0, le=12)
+    llm_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
+    llm_retry_max_seconds: float = Field(default=90.0, ge=1.0, le=600.0)
 
     # Retrieval pipeline budgets (ported from the retired Open WebUI filter).
     max_history_tokens: int = Field(default=6000, ge=1000, le=24000)
@@ -98,44 +92,28 @@ class Settings(BaseSettings):
             )
         return value
 
-    @field_validator("model_backend")
+    @field_validator("llm_base_url")
     @classmethod
-    def known_backend(cls, value: str) -> str:
-        if value not in {"cli", "http"}:
-            raise ValueError("MODEL_BACKEND must be 'cli' or 'http'")
-        return value
-
-    @field_validator("opencode_server_url")
-    @classmethod
-    def cli_server_loopback(cls, value: str) -> str:
+    def llm_https_base(cls, value: str) -> str:
         parsed = urlparse(value)
-        if parsed.scheme != "http" or parsed.hostname not in {
-            "127.0.0.1",
-            "localhost",
-            "::1",
-            "opencode-server",
-        }:
-            raise ValueError("OPENCODE_SERVER_URL must be the loopback or Compose server URL")
-        return value.rstrip("/")
-
-    @field_validator("zen_base_url")
-    @classmethod
-    def zen_https_base(cls, value: str) -> str:
-        parsed = urlparse(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("ZEN_BASE_URL must be an absolute http(s) base URL")
-        if parsed.scheme != "https" and parsed.hostname not in {"127.0.0.1", "localhost"}:
-            raise ValueError("ZEN_BASE_URL must use https outside loopback tests")
+        if value and (parsed.scheme not in {"http", "https"} or not parsed.netloc):
+            raise ValueError("LLM_BASE_URL must be an absolute http(s) base URL")
+        if (
+            value
+            and parsed.scheme != "https"
+            and parsed.hostname not in {"127.0.0.1", "localhost"}
+        ):
+            raise ValueError("LLM_BASE_URL must use https outside loopback tests")
         if parsed.path not in {"", "/"} and not parsed.path.endswith("/v1"):
-            raise ValueError("ZEN_BASE_URL must be the API base URL ending in /v1")
+            raise ValueError("LLM_BASE_URL must be the API base URL ending in /v1")
         return value.rstrip("/")
 
     @field_validator("planner_reasoning_effort", "answer_reasoning_effort")
     @classmethod
     def known_effort(cls, value: str) -> str:
-        if value not in {"", "none", "minimal", "low", "medium", "high"}:
+        if value not in {"", "none", "minimal", "low", "medium", "high", "xhigh"}:
             raise ValueError(
-                "reasoning effort must be one of none, minimal, low, medium, high, or empty"
+                "reasoning effort must be one of none, minimal, low, medium, high, xhigh, or empty"
             )
         return value
 
@@ -150,8 +128,10 @@ class Settings(BaseSettings):
     def require_retrieval_and_model_credentials(self) -> "Settings":
         if not self.mhab_drive_service_token:
             raise ValueError("MHAB_DRIVE_SERVICE_TOKEN is required: retrieval is mandatory")
-        if self.model_backend == "http" and not self.opencode_api_key:
-            raise ValueError("OPENCODE_API_KEY is required when MODEL_BACKEND=http")
+        if not self.llm_base_url:
+            raise ValueError("LLM_BASE_URL is required: the model gateway is deployment-specific")
+        if not self.llm_api_key:
+            raise ValueError("LLM_API_KEY is required for the model gateway")
         return self
 
 

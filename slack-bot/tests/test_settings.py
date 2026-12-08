@@ -9,7 +9,8 @@ from mhab_slack_bot.settings import Settings
 ENVIRONMENT = {
     "SLACK_BOT_TOKEN": "xoxb-test",
     "SLACK_APP_TOKEN": "xapp-test",
-    "OPENCODE_API_KEY": "test-key",
+    "LLM_BASE_URL": "https://gateway.example.test/v1",
+    "LLM_API_KEY": "test-key",
     "MHAB_DRIVE_SERVICE_TOKEN": "t" * 32,
 }
 
@@ -23,10 +24,8 @@ def _settings(**overrides: str) -> Settings:
 def test_defaults_match_the_retired_filter_valves():
     settings = _settings()
     assert settings.mhab_drive_service_url == "http://drive-search:8091"
-    assert settings.model_backend == "cli"
-    assert settings.opencode_server_url == "http://127.0.0.1:4096"
-    assert settings.opencode_agent == "mhab-chat"
-    assert settings.zen_base_url == "https://opencode.ai/zen/v1"
+    assert settings.slack_planner_model == "qwen-flash-next"
+    assert settings.slack_answer_model == "qwen-flash-next"
     assert settings.planner_reasoning_effort == "none"
     assert settings.answer_reasoning_effort == "low"
     assert settings.max_history_tokens == 6000
@@ -41,7 +40,9 @@ def test_defaults_match_the_retired_filter_valves():
         ("slack_app_token", "xoxb-wrong", "xapp-"),
         ("mhab_drive_service_url", "https://drive-search:8091", "loopback or Compose"),
         ("mhab_drive_service_url", "http://example.test:8091", "loopback or Compose"),
-        ("zen_base_url", "not-a-url", "base URL"),
+        ("llm_base_url", "not-a-url", "base URL"),
+        ("llm_base_url", "http://gateway.example.test:8000", "https outside loopback"),
+        ("llm_base_url", "https://gateway.example.test/api", "ending in /v1"),
         ("planner_reasoning_effort", "ultra", "reasoning effort"),
         ("slack_non_allowed_behavior", "shout", "silent"),
     ],
@@ -60,31 +61,23 @@ def test_allowlists_accept_comma_separated_ids():
     assert settings.slack_allowed_user_ids == ["U9"]
 
 
-def test_empty_tokens_are_rejected_for_retrieval_and_model():
+def test_empty_credentials_are_rejected_for_retrieval_and_model():
     values = dict(ENVIRONMENT)
     values["MHAB_DRIVE_SERVICE_TOKEN"] = ""
     with pytest.raises(Exception, match="MHAB_DRIVE_SERVICE_TOKEN"):
         Settings(**values)
-    # The API key is only required on the direct Zen HTTP backend; the CLI
-    # backend reaches the free tier through OpenCode itself, keyless.
     values = dict(ENVIRONMENT)
-    values["OPENCODE_API_KEY"] = ""
-    values["MODEL_BACKEND"] = "http"
-    with pytest.raises(Exception, match="OPENCODE_API_KEY"):
+    values["LLM_API_KEY"] = ""
+    with pytest.raises(Exception, match="LLM_API_KEY"):
         Settings(**values)
-    values["MODEL_BACKEND"] = "cli"
-    assert Settings(**values).model_backend == "cli"
+    values = dict(ENVIRONMENT)
+    values["LLM_BASE_URL"] = ""
+    with pytest.raises(Exception, match="LLM_BASE_URL"):
+        Settings(**values)
 
 
-def test_unknown_model_backend_is_rejected():
-    with pytest.raises(Exception, match="MODEL_BACKEND"):
-        _settings(MODEL_BACKEND="proxy")
-
-
-def test_cli_server_url_must_be_loopback_or_compose():
-    with pytest.raises(Exception, match="OPENCODE_SERVER_URL"):
-        _settings(OPENCODE_SERVER_URL="https://example.test:4096")
-    assert _settings(OPENCODE_SERVER_URL="http://opencode-server:4096").model_backend == "cli"
+def test_loopback_llm_base_url_may_use_http():
+    assert _settings(LLM_BASE_URL="http://127.0.0.1:8080/v1").llm_base_url == "http://127.0.0.1:8080/v1"
 
 
 def test_trim_history_keeps_the_newest_turns_inside_the_budget():

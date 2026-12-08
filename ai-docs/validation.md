@@ -9,14 +9,14 @@ on an Ubuntu workspace (no Docker available locally):
 | Check | Result |
 | --- | --- |
 | Sidecar suite | 41 passed (`pytest drive-search/tests -q`) |
-| Slack bot suite | 52 passed (`pytest slack-bot/tests -q`) — event filters, pipeline with fake sidecar/Zen, fail-closed 5xx, planner JSON repair, 429 backoff, history trimming, health endpoint, CLI backend (command shape, prompt rendering, output parsing, retry/fail-closed, serve lifecycle) |
+| Slack bot suite | 42 passed (`pytest slack-bot/tests -q`) — event filters, pipeline with fake sidecar/LLM gateway, fail-closed 5xx, planner JSON repair, 429/5xx backoff, history trimming, health endpoint, gateway client (OpenAI contract, retry/fail-fast, effort omission) |
 | Contract pin | Bot tests validate fake payloads against `mhab_drive_search.schemas` |
 | Runtime import isolation | Bot imports need no `mhab_drive_search` module (Compose contract is JSON) |
 | Python compilation | Both packages compile (`compileall`) |
 | Lock files | `uv.lock` + hash-locked `requirements.lock` generated for `slack-bot` |
 | Compose YAML | Parses; renders with the example env placeholders |
 | Shell scripts | `bash -n` clean (preflight, smoke, backup, restore, auto-deploy) |
-| Zen endpoint live probe | `GET/POST https://opencode.ai/zen/v1/...` reachable; free-tier 429 (`FreeUsageLimitError`) observed and handled by design |
+| LLM gateway live probe | `POST https://api.weiweiwei.net/v1/chat/completions` with `qwen-flash-next` returns standard `chat.completion` JSON; transient upstream 500s (`litellm … Connection error`) observed and covered by the retry policy |
 
 Not yet exercised (requires the NUC): live Compose start, Socket Mode
 connection, headless Drive authorize, mention round-trip with real Drive

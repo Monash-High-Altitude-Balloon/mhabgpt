@@ -21,7 +21,7 @@ webhooks.
 ```text
 Internet (outbound 443 only)
   slack.com     Socket Mode WSS + Web API
-  opencode.ai   OpenCode model calls (CLI backend or Zen HTTP)
+  api.weiweiwei.net   LLM gateway chat completions (self-hosted, OpenAI-compatible)
   *.googleapis.com  Drive API
   github.com    git fetch (poll)
   ghcr.io       image pull (plus *.blob.core.windows.net redirects)
@@ -86,10 +86,10 @@ docker compose up -d
 ./scripts/smoke-test.sh
 ```
 
-The bot starts its own loopback OpenCode server at boot; the smoke test
-also asks the bundled OpenCode CLI for its model catalog inside the bot
-container (proves the CLI path and `opencode.ai` egress at no free-tier
-quota cost). Mention the bot in an allowlisted Slack channel with a known
+The smoke test also sends one minimal chat completion to `LLM_BASE_URL` from
+inside the bot container (proves gateway reachability, a valid
+`LLM_API_KEY`, and a resolvable model, at a few tokens' cost). Mention the
+bot in an allowlisted Slack channel with a known
 nested Drive document question and confirm the cited in-thread answer.
 There is no signup, administrator account, or NPM configuration to do:
 those died with Open WebUI.
@@ -144,7 +144,7 @@ CI gate the poller relies on; every origin/main HEAD should be deployable.
   re-authorization.
 - A merged test PR reaches the running stack within ~5 minutes with no manual
   action; `touch deploy/.deploy-paused` idles the poller.
-- A free-tier limit storm (Zen 429 or CLI `provider.free-limit`) produces
+- A gateway limit or outage storm (429/5xx) produces
   retries plus a friendly error message, and the
   bot log shows the retry count.
 

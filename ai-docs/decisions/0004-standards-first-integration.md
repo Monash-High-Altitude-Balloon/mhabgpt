@@ -67,8 +67,9 @@ now the Slack bot itself, which is still minimal standards-first glue:
 - Slack Socket Mode is Slack's documented outbound transport, chosen because
   the DMZ forbids inbound URLs (this replaced the assessed Events-API
   alternative, which needs a public HTTPS endpoint).
-- Model calls use OpenCode Zen's documented OpenAI-compatible
-  `/chat/completions`; no proxy or custom protocol sits between bot and model.
+- Model calls use the documented OpenAI-compatible
+  `/chat/completions` endpoint of a model gateway (`LLM_BASE_URL`); no proxy
+  or custom protocol sits between bot and model.
 - The bot reuses the sidecar's documented SSE/JSON contract unchanged.
 - The poll-merge deployer (systemd timer + one script +
   `:main-<shortsha>` tags) is the smallest outbound-only replacement for a

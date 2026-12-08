@@ -13,7 +13,7 @@ permission to commit secrets.
 ```text
 Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
   -> bearer-authenticated sidecar -> Google Drive API
-  -> OpenCode Zen chat completions
+  -> LLM gateway chat completions (OpenAI-compatible)
 ```
 
 - The Socket Mode WSS is initiated by the bot; Slack never connects inbound,
@@ -25,8 +25,8 @@ Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
   download.
 - Retrieved text is untrusted evidence. It is bounded and inserted as context;
   it cannot change the server-side root, token, or operation. Prompt text and
-  retrieved passages leave the NUC to Slack (message history) and OpenCode Zen
-  (free-tier terms). Operators accepted both data-processing boundaries for the
+  retrieved passages leave the NUC to Slack (message history) and the
+  self-hosted LLM gateway. Operators accepted both data-processing boundaries for the
   test phase with real Drive data.
 - Slack message content is untrusted input to the bot; it can select files
   only through the sidecar, which revalidates the fixed root.
@@ -48,7 +48,7 @@ Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
 | --- | --- | --- |
 | Slack bot token (`xoxb-`) | `deploy/secrets/slack-bot.env` | Ignored; mode 0600; revoke via Slack app settings |
 | Slack app-level token (`xapp-`) | `deploy/secrets/slack-bot.env` | Ignored; mode 0600; Socket Mode only |
-| OpenCode Zen API key | `deploy/secrets/slack-bot.env` | Ignored; mode 0600; free-tier key; rotate on suspicion |
+| LLM gateway key (`LLM_API_KEY`) | `deploy/secrets/slack-bot.env` | Required; mode 0600; pre-paid key; rotate on suspicion |
 | Drive service token | private env files (both peers) | At least 32 characters; never log; rotate both peers together |
 | Google OAuth client JSON | private secrets directory | Ignored; mode 0600 on Linux |
 | Google refresh token | DPAPI file or named state volume | User-bound encryption on Windows; mode 0600 plus encrypted disk on Linux |
@@ -90,7 +90,7 @@ Repository audit on 2026-12-07 before public publication under
 - gitleaks (`v8.30.1`) and pattern review across the tree found no credentials,
   private keys, tokens, deployment host names, or Drive folder IDs;
 - no sensitive live filename is tracked;
-- runtime secrets (Slack tokens, OpenCode key, OAuth client, OAuth token, and
+- runtime secrets (Slack tokens, LLM gateway key, OAuth client, OAuth token, and
   private Drive config) remain strictly outside Git under ignored paths.
 
 Pattern scanning reduces risk but is not proof that arbitrary prose contains
@@ -113,9 +113,9 @@ app-level token for `xapp-`. Update `slack-bot.env` and restart the bot. A
 leaked token should be revoked in the Slack app dashboard, not just removed
 from the file.
 
-### OpenCode Zen key
+### LLM gateway key
 
-Rotate at the provider. While rotated-out, the bot retries 401 as a
+Rotate with the gateway owner. While rotated-out, the bot treats 401 as a
 non-retryable failure and posts the friendly error rather than looping.
 
 ### Google OAuth material

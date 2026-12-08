@@ -17,7 +17,7 @@ event; there is no model-selected tool path and no bypass.
 | Authorization | Personal Google account that can view the folder |
 | OAuth scope | `https://www.googleapis.com/auth/drive.readonly` only |
 | Sidecar address | Compose: `http://drive-search:8091`; local development: `http://127.0.0.1:8091` |
-| Model backend | OpenCode Zen (`ZEN_BASE_URL`, `SLACK_PLANNER_MODEL`, `SLACK_ANSWER_MODEL`) |
+| Model gateway | OpenAI-compatible chat completions (`LLM_BASE_URL`, `SLACK_PLANNER_MODEL`, `SLACK_ANSWER_MODEL`) |
 | Persistent content index | None; metadata-only SQLite/FTS5 index |
 | Separate summarization model | Not required |
 
@@ -32,7 +32,7 @@ Slack event -> Slack bot pipeline
       lexical/fuzzy top 50 (SSE progress -> status message)
                  |
                  v
-     Zen planner selects IDs + search terms
+     Gateway planner selects IDs + search terms
                  |
        server validates fixed-root IDs
                  |
@@ -42,7 +42,7 @@ Slack event -> Slack bot pipeline
     bounded passages + current source metadata
                  |
                  v
-     Zen answer model with citations
+     Gateway answer model with citations
 ```
 
 The sidecar is a purpose-built read-only adapter, not a general Google API
@@ -271,7 +271,7 @@ retrieval is never skipped.
 - Document bodies are processed in memory and are not logged or written to
   disk; a bounded in-memory text cache is discarded on restart.
 - Prompts and retrieved passages leave the host to Slack (message history) and
-  OpenCode Zen; the sidecar itself retains no document content.
+  OpenAI-compatible LLM gateway; the sidecar itself retains no document content.
 - Files can contain malicious prompt text. The evidence message labels content
   as data, but model-level prompt-injection defenses are not an absolute
   security boundary. The absence of write-capable tools limits the consequence.

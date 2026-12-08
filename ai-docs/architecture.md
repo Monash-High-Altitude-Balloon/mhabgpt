@@ -4,17 +4,18 @@
 
 MHAB-GPT answers MHAB's Google Drive questions inside Slack. The front end is
 a Slack bot (`slack-bot/`); retrieval runs through the read-only Google Drive
-sidecar (`drive-search/`), and answers are generated on OpenCode free models
-through the bundled OpenCode CLI (with direct OpenCode Zen HTTP as the
-`MODEL_BACKEND=http` fallback). Open WebUI (the earlier branded-UI front end)
-and the self-hosted LiteLLM gateway were retired in `0.3.0`; see
+sidecar (`drive-search/`), and answers are generated through a raw
+OpenAI-compatible chat-completions gateway (`LLM_BASE_URL`) — for the test
+phase the team's self-hosted endpoint. Open WebUI (the earlier branded-UI
+front end) and the self-hosted LiteLLM gateway were retired in `0.3.0`; see
 [ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md).
 
 The production host is the **MHAB NUC** in the home rack's DMZ
 (`business-dmz`, `10.70.0.10/24`). The DMZ firewall drops inbound traffic and
 private-destination forwarding, so the whole deployment is **outbound-only**:
-Slack Socket Mode (WSS to `slack.com`), OpenCode Zen (`opencode.ai`), the
-Google Drive API, and a systemd-timer poll of `github.com`/`ghcr.io`. Nothing
+Slack Socket Mode (WSS to `slack.com`), the LLM gateway host
+(`api.weiweiwei.net`), the Google Drive API, and a systemd-timer poll of
+`github.com`/`ghcr.io`. Nothing
 is published to the host, no TLS is terminated locally, and there is no
 inbound webhook.
 
@@ -28,7 +29,7 @@ Slack workspace
 │  slack-bot ──HTTP──► drive-search:8091 ──HTTPS──► Google Drive API         │
 │      │     (Compose net `retrieval`, bearer token; drive.readonly,         │
 │      │      fixed root, metadata-only SQLite/FTS5 index)                   │
-│      └──HTTPS──► opencode.ai/zen/v1 (OpenAI-compatible, free `*-free`)     │
+│      └──HTTPS──► LLM gateway /v1 (OpenAI-compatible chat completions)      │
 │                                                                            │
 │  systemd timer mhabgpt-deploy (≈ every 2 min) ──HTTPS──► github.com fetch  │
 │                                                   └─────► ghcr.io pull     │
@@ -75,12 +76,10 @@ document bodies memory-only.
 - Empty allowlists mean "answer everything" (test phase); `SLACK_NON_ALLOWED_BEHAVIOR`
   chooses silence or a polite notice for non-allowlisted channels.
 - A loopback `/health` endpoint reports `status`, `websocket_connected`,
-  `drive_service_ok`, `model_backend`, `model_backend_ok` and
-  `last_answer_at` for the Compose healthcheck.
-- Free-tier limits (HTTP 429 on the Zen backend; `provider.free-limit` error
-  events, non-zero exits and timeouts on the CLI backend) retry with
-  exponential backoff and jitter; exhaustion posts a friendly error with the
-  retry count — never a silent non-reply.
+  `drive_service_ok` and `last_answer_at` for the Compose healthcheck.
+- Gateway limits (HTTP 429 or 5xx, including the gateway's own upstream
+  blips) retry with exponential backoff and jitter; exhaustion posts a
+  friendly error with the retry count — never a silent non-reply.
 
 ## Standards-first rule
 
@@ -105,9 +104,8 @@ rule is binding in `AGENTS.md` and explained in
 
 ```text
 mhabgpt/
-|-- slack-bot/                    # Slack front end (bot, pipeline, CLI/Zen clients)
-|   |-- Dockerfile                # Minimal Linux bot image (python:3.11-slim + opencode)
-|   `-- opencode/agents/          # mhab-chat: chat agent (coding-shaped, prompt-only)
+|-- slack-bot/                    # Slack front end (bot, pipeline, LLM gateway client)
+|   `-- Dockerfile                # Minimal Linux bot image (python:3.11-slim)
 |-- drive-search/                 # Read-only Google Drive sidecar source
 |   `-- Dockerfile                # Minimal Linux sidecar image
 |-- deploy/
@@ -147,11 +145,12 @@ config and DPAPI token) and `backend/shared/cache/drive-search/` (index).
   on the unpublished `retrieval` network. The sidecar keeps its bearer token
   even though its port is unreachable from outside.
 - Egress (public 443 only): `slack.com`/`*.slack.com` (WSS + web API),
-  `opencode.ai`, Google (`*.googleapis.com`), `github.com`, `ghcr.io` (plus
+  the LLM gateway host (`api.weiweiwei.net`), Google (`*.googleapis.com`),
+  `github.com`, `ghcr.io` (plus
   `*.blob.core.windows.net` redirects).
 - Prompts and retrieved passages leave the NUC to Slack (message history) and
-  OpenCode (`opencode.ai`, free-tier terms, accepted for the test phase with
-  real data). The sidecar itself retains no document content.
+  the LLM gateway (test phase, real data accepted; a NUC-resident local LLM
+  would later keep them on-device). The sidecar itself retains no document content.
 - Registry pulls use a read-only GHCR credential stored in Docker on the NUC,
   never in Git or `.env`.
 

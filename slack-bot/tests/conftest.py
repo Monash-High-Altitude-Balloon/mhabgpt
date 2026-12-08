@@ -1,4 +1,4 @@
-"""Shared fakes: an in-memory sidecar (SSE contract) and a scripted Zen."""
+"""Shared fakes: an in-memory sidecar (SSE contract) and a scripted LLM gateway."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ class FakeSidecar:
         return httpx.AsyncClient(transport=httpx.MockTransport(self.handler))
 
 
-class FakeZen:
+class FakeLLM:
     """Scripted chat_completion records every call."""
 
     def __init__(self, replies: list[str] | None = None, *, error: Exception | None = None) -> None:
@@ -103,7 +103,7 @@ class FakeZen:
             self.last = self.replies.pop(0)
         return self.last
 
-    async def aclose(self) -> None:  # parity with ZenClient
+    async def aclose(self) -> None:  # parity with LLMClient
         return None
 
 

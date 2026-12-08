@@ -20,10 +20,8 @@ Drive Changes API.
 - Docker with Compose for container and Compose validation.
 - Google credentials only for explicit live acceptance testing; unit tests do
   not require them (the bot tests use an in-memory fake sidecar and a fake
-  Zen). The bot's model backend defaults to the bundled OpenCode CLI
-  (`opencode run` against an in-container serve; the fake runner in
-  `test_cli_backend.py` replaces the subprocess) with `MODEL_BACKEND=http`
-  for the Zen path.
+  LLM gateway; `test_llm.py` runs the real client against an
+  `httpx.MockTransport`).
 
 ## Local setup
 
@@ -55,7 +53,7 @@ The sidecar suite covers request authentication, exact OAuth scope,
 fixed-root queries, out-of-scope selection rejection, metadata-only storage,
 Drive Changes refresh, latest-version selection, document extraction, context
 budgets, and streaming. The bot suite covers event filtering and allowlists,
-the pipeline happy path against a fake sidecar and fake Zen, fail-closed on
+the pipeline happy path against a fake sidecar and fake LLM gateway, fail-closed on
 sidecar failure, planner JSON repair and ID validation, query expansion, the
 bounded follow-up round, 429 retry/backoff, thread-history trimming, status
 message behavior, and the health endpoint.
@@ -88,9 +86,7 @@ for a live Compose test.
 | `settings.py` | Validated configuration and safe bind rules |
 | `bot.py` (bot) | Event filtering, thread locks, status edits, replies |
 | `pipeline.py` (bot) | Mandatory retrieval, planner, evidence injection, answer |
-| `zen.py` (bot) | OpenAI-compatible Zen client with 429 backoff (`MODEL_BACKEND=http`) |
-| `cli.py` (bot) | OpenCode CLI chat client with the same interface and retry policy |
-| `server.py` (bot) | In-container `opencode serve` lifecycle for the CLI backend |
+| `llm.py` (bot) | OpenAI-compatible gateway client with 429/5xx backoff (`LLM_BASE_URL`) |
 | `health.py` (bot) | Loopback health endpoint for the healthcheck |
 | `__main__.py` (bot) | Socket Mode wiring and lifecycle |
 | `auto-deploy.sh` | Poll-merge deploy, health wait, rollback |
