@@ -1,6 +1,6 @@
 # Current handoff
 
-Last updated: 2026-12-07 (Australia/Sydney)
+Last updated: 2026-12-08 (Australia/Sydney)
 
 ## Status
 
@@ -14,8 +14,8 @@ Last updated: 2026-12-07 (Australia/Sydney)
 | GitHub workflows | CI (both suites + both images), `publish-main.yml` (merge tags), `release.yml` (tag publish) |
 | GitHub repository | `Monash-High-Altitude-Balloon/mhabgpt` (public) |
 | Documentation | Rewritten for the Slack-first, outbound-only architecture; ADR-0006 recorded |
-| MHAB NUC deployment | Pending one-time provisioning (see `deployment.md` §One-time NUC preparation) |
-| Release | `0.3.0` in `VERSION`/`CHANGELOG.md`; `v0.3.0` tag pending merge |
+| MHAB NUC deployment | Slack bot accepted on the NUC (PR #3 tested from the branch); switch the checkout back to `main`, then the poll-merge deployer takes over |
+| Release | `0.3.0` merged to `main` (`v0.3.0` tagged, GHCR `:v0.3.0` published, GitHub release created) |
 
 ## Current pinned versions
 
@@ -39,13 +39,15 @@ Last updated: 2026-12-07 (Australia/Sydney)
 
 ## Next actions
 
-1. One-time NUC provisioning over MHAB's tailnet (`deployment.md` §One-time
-   NUC preparation) and the §Acceptance checklist, including the live
-   mention test with real Drive data.
-2. Create the read-only GHCR token and `docker login ghcr.io` on the NUC.
+1. Switch the NUC checkout back to `main` (it was parked on the PR branch
+   for testing) and let the poll-merge timer deploy `main-24355e5`; confirm
+   one smoke + mention round-trip on the published images.
+2. Exercise backup restore on a scratch host (restore still untested).
 3. Confirm the pve-dev VLAN 70 device-side acceptance so the DMZ posture is
    formally APPLIED.
-4. Exercise backup restore on a scratch host (restore still untested).
+4. Start the `0.4.0` Drive mirror + agentic-grep overhaul (plan approved,
+   implementation now unblocked); record ADR-0007 for the mirror-rule
+   relaxation.
 5. Build a larger representative question set and re-measure retrieval hits
    and latency after any retrieval or model change.
 
