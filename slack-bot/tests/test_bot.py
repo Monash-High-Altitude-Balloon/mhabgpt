@@ -37,6 +37,12 @@ class FakeSlack:
         self.deletes: list[dict[str, Any]] = []
         self.replies: list[dict[str, Any]] = []
         self.fail_post = False
+        # Channel history for ADR-0010 context, newest first as Slack returns it.
+        self.channel_messages: list[dict[str, Any]] = []
+        self.history_error: Exception | None = None
+        self.history_calls: list[dict[str, Any]] = []
+        # Display names; a missing entry stands for the optional users:read scope.
+        self.names: dict[str, str] = {}
 
     async def chat_postMessage(self, **kwargs: Any) -> dict[str, Any]:
         if self.fail_post:
@@ -54,6 +60,17 @@ class FakeSlack:
 
     async def conversations_replies(self, **kwargs: Any) -> dict[str, Any]:
         return {"ok": True, "messages": self.replies}
+
+    async def conversations_history(self, **kwargs: Any) -> dict[str, Any]:
+        self.history_calls.append(kwargs)
+        if self.history_error is not None:
+            raise self.history_error
+        return {"ok": True, "messages": self.channel_messages}
+
+    async def users_info(self, *, user: str) -> dict[str, Any]:
+        if user not in self.names:
+            raise RuntimeError("missing scope: users:read")
+        return {"ok": True, "user": {"profile": {"display_name": self.names[user]}}}
 
 
 def _bot(
@@ -271,3 +288,130 @@ async def test_bolt_event_registration_and_socket_mode_client_hooks():
     assert hasattr(handler.client, "on_close_listeners")
     assert hasattr(handler.client, "on_error_listeners")
     assert callable(handler.client.is_connected)
+
+
+# --- Recent channel context for grounded answers (ADR-0010) ----------------
+
+NOW_TS = 1_700_000_000.0
+
+
+def _ts(seconds_ago: float = 0.0) -> str:
+    """A Slack-style timestamp relative to the question."""
+    return f"{NOW_TS - seconds_ago:.6f}"
+
+
+def _channel_message(text: str, *, user: str = "U9", ts: str, **extra: Any) -> dict[str, Any]:
+    message: dict[str, Any] = {"text": text, "user": user, "ts": ts}
+    message.update(extra)
+    return message
+
+
+@pytest.mark.anyio
+async def test_context_is_off_by_default_and_never_reads_channel_history():
+    engine = FakeEngine()
+    bot, slack = _bot(engine=engine)
+    await bot.handle_event(_mention(ts=_ts()))
+
+    assert engine.requests[0].get("context") is None  # payload unchanged for old engines
+    assert slack.history_calls == []
+
+
+@pytest.mark.anyio
+async def test_context_excludes_the_bots_own_messages_and_keeps_oldest_first():
+    engine = FakeEngine()
+    slack = FakeSlack()
+    slack.names = {"U2": "Ada", "U3": "Grace"}
+    # Newest first, exactly as conversations.history returns them.
+    slack.channel_messages = [
+        _channel_message("<@UBOT> how heavy is the fill?", user="U1", ts=_ts(0)),
+        _channel_message("Purge monthly per the procedure", user="UBOT", bot_id="B1", ts=_ts(60)),
+        _channel_message("the payload door is the heavy one", user="U3", ts=_ts(120)),
+        _channel_message("build passed", bot_id="B2", ts=_ts(180)),
+        _channel_message("we renamed the harness today", user="U2", ts=_ts(240)),
+    ]
+    bot, _ = _bot(engine=engine, slack=slack, SLACK_CONTEXT_ENABLED="true")
+    await bot.handle_event(_mention("how heavy is the fill?", ts=_ts()))
+
+    assert engine.requests[0]["context"] == [
+        {"author": "Ada", "text": "we renamed the harness today"},
+        {"author": "Grace", "text": "the payload door is the heavy one"},
+    ]
+
+
+@pytest.mark.anyio
+async def test_context_honours_the_age_window_and_skips_the_current_thread():
+    engine = FakeEngine()
+    slack = FakeSlack()
+    slack.channel_messages = [
+        _channel_message("older than the window", ts=_ts(600)),
+        _channel_message("root of this thread", ts=_ts(30), thread_ts=_ts()),
+        _channel_message("recent chatter", ts=_ts(10)),
+    ]
+    bot, _ = _bot(
+        engine=engine,
+        slack=slack,
+        SLACK_CONTEXT_ENABLED="true",
+        SLACK_CONTEXT_MAX_AGE_MINUTES="5",
+    )
+    await bot.handle_event(_mention(ts=_ts()))
+
+    # No users:read scope in the fake, so the author falls back to the user ID.
+    assert engine.requests[0]["context"] == [{"author": "U9", "text": "recent chatter"}]
+
+
+@pytest.mark.anyio
+async def test_a_failed_channel_history_read_still_answers_without_context():
+    engine = FakeEngine()
+    slack = FakeSlack()
+    slack.history_error = RuntimeError("missing scope: channels:history")
+    bot, _ = _bot(engine=engine, slack=slack, SLACK_CONTEXT_ENABLED="true")
+    await bot.handle_event(_mention(ts=_ts()))
+
+    assert engine.requests[0].get("context") is None
+    assert engine.requests  # retrieval and the answer were unaffected
+
+
+@pytest.mark.anyio
+async def test_a_direct_message_never_reads_channel_history():
+    engine = FakeEngine()
+    bot, slack = _bot(engine=engine, SLACK_CONTEXT_ENABLED="true")
+    await bot.handle_event(
+        {"type": "message", "channel_type": "im", "channel": "D1", "user": "U1", "text": "hi there", "ts": _ts()}
+    )
+
+    assert slack.history_calls == []
+
+
+@pytest.mark.anyio
+async def test_the_bots_own_earlier_thread_answer_is_clipped():
+    slack = FakeSlack()
+    slack.replies = [
+        _channel_message("what is the purge procedure?", user="U1", ts=_ts(300)),
+        _channel_message("x" * 900, user="UBOT", bot_id="B1", ts=_ts(120)),
+        _channel_message("<@UBOT> and the mass?", user="U1", ts=_ts()),
+    ]
+    engine = FakeEngine()
+    bot, _ = _bot(engine=engine, slack=slack)
+    await bot.handle_event(_mention("and the mass?", ts=_ts()))
+
+    messages = engine.requests[0]["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "user"]
+    assert len(messages[1]["content"]) < 900
+    assert messages[1]["content"].endswith("[…]")
+
+
+@pytest.mark.anyio
+async def test_a_zero_clip_setting_drops_the_bots_own_earlier_answers():
+    slack = FakeSlack()
+    slack.replies = [
+        _channel_message("what is the purge procedure?", user="U1", ts=_ts(300)),
+        _channel_message("Purge monthly.", user="UBOT", bot_id="B1", ts=_ts(120)),
+        _channel_message("<@UBOT> and the mass?", user="U1", ts=_ts()),
+    ]
+    engine = FakeEngine()
+    bot, _ = _bot(
+        engine=engine, slack=slack, SLACK_THREAD_BOT_ANSWER_MAX_CHARS="0"
+    )
+    await bot.handle_event(_mention("and the mass?", ts=_ts()))
+
+    assert [m["role"] for m in engine.requests[0]["messages"]] == ["user", "user"]

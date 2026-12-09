@@ -91,12 +91,20 @@ Request (the engine trims history to `MHAB_LLM_MAX_HISTORY_TOKENS`; the last
     {"role": "user", "content": "What fill mass did the last flight use?"},
     {"role": "assistant", "content": "..."},
     {"role": "user", "content": "And the one before?"}
+  ],
+  "context": [
+    {"author": "Priya", "text": "we need a new payload door gasket"}
   ]
 }
 ```
 
 One to 100 messages; `role` is `user` or `assistant`; `content` is 1-20,000
-characters. Response: `text/event-stream`, one JSON object per `data:` line.
+characters. `context` is optional (an adapter that omits it gets the behaviour
+of before [ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md)):
+recent messages from the asking Slack channel, oldest first, at most 50 entries
+of `author` (1-80) and `text` (1-4,000). The engine renders it as one untrusted
+background system message inside `MHAB_LLM_CONTEXT_TOKEN_BUDGET`, dropping the
+oldest entries first. It is never a source: `sources[]` always comes from Drive. Response: `text/event-stream`, one JSON object per `data:` line.
 
 | Event | Fields | When |
 | --- | --- | --- |

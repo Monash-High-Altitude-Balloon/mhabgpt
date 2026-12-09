@@ -30,6 +30,17 @@ class Settings(BaseSettings):
     # retries, so much longer than a single retrieval call.
     engine_timeout_seconds: float = Field(default=300.0, ge=30.0, le=900.0)
 
+    # Recent channel context for grounded answers (ADR-0010). Reading history
+    # needs the channels:history bot scope (plus groups:history for private
+    # channels), so it stays off until the app is reinstalled with them.
+    slack_context_enabled: bool = False
+    slack_context_limit: int = Field(default=20, ge=1, le=50)
+    slack_context_max_age_minutes: int = Field(default=180, ge=5, le=1440)
+    # The bot's own earlier answers stay in the thread, clipped so one long
+    # answer cannot dominate the window; 0 drops them (they are still never
+    # part of the channel context).
+    slack_thread_bot_answer_max_chars: int = Field(default=400, ge=0, le=4000)
+
     # Loopback health endpoint for the Compose healthcheck.
     health_host: str = "127.0.0.1"
     health_port: int = Field(default=8092, ge=1024, le=65535)

@@ -8,11 +8,31 @@ import logging
 import time
 from typing import Any
 
-from .engine import EngineError, Turn, describe_progress
+from .engine import (
+    ContextTurn,
+    EngineError,
+    MAX_CONTEXT_AUTHOR_CHARS,
+    MAX_CONTEXT_TEXT_CHARS,
+    Turn,
+    describe_progress,
+)
 from .settings import Settings
 
 
 logger = logging.getLogger(__name__)
+
+# Display names are resolved once per user for the process; the cache is a
+# bounded convenience, not an index (ADR-0010 keeps no persistent Slack state).
+MAX_CACHED_DISPLAY_NAMES = 500
+
+
+def _timestamp(value: object) -> float:
+    """Slack message timestamps as seconds since the epoch; 0.0 when unusable."""
+    try:
+        return float(str(value))
+    except (TypeError, ValueError):
+        return 0.0
+
 
 RETRIEVAL_FAILURE_NOTICE = (
     "⚠️ MHAB Google Drive retrieval failed, so I did not answer from memory. "
@@ -30,6 +50,14 @@ ENGINE_UNREACHABLE_NOTICE = (
 NO_QUESTION_NOTICE = "I did not find a question in this thread."
 GENERIC_FAILURE_NOTICE = "⚠️ Something went wrong while answering this question. Please try again."
 STILL_WORKING_NOTICE = "Still working on the previous question in this thread — one moment."
+
+
+def _timestamp(value: Any) -> float:
+    """Slack message timestamps as seconds; anything unreadable becomes 0."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 @dataclass
@@ -93,6 +121,7 @@ class MhabSlackBot:
         self.state = state
         self.bot_user_id: str | None = None
         self._locks: dict[str, asyncio.Lock] = {}
+        self._display_names: dict[str, str] = {}
 
     def _lock_for(self, key: str) -> asyncio.Lock:
         return self._locks.setdefault(key, asyncio.Lock())
@@ -147,8 +176,9 @@ class MhabSlackBot:
             await status.finish()
             await self._post(channel, thread_ts, NO_QUESTION_NOTICE)
             return
+        context = await self._channel_context(channel, event, thread_ts)
         try:
-            result = await self.engine.answer(history, status.progress)
+            result = await self.engine.answer(history, status.progress, context)
         except EngineError as exc:
             await status.finish()
             await self._post(channel, thread_ts, self._failure_notice(exc))
@@ -213,17 +243,95 @@ class MhabSlackBot:
                 continue
             is_bot = bool(message.get("bot_id")) or message.get("subtype") == "bot_message"
             if is_bot and self.bot_user_id and message.get("user") == self.bot_user_id:
-                history.append({"role": "assistant", "content": text})
+                self._append_own_answer(history, text)
             elif is_bot:
                 continue
             elif message.get("user") == self.bot_user_id:
-                history.append({"role": "assistant", "content": text})
+                self._append_own_answer(history, text)
             else:
                 history.append({"role": "user", "content": self._strip_mentions(text)})
         question = self._strip_mentions(str(event.get("text") or "").strip())
         if question:
             history.append({"role": "user", "content": question})
         return history
+
+    def _append_own_answer(self, history: list[Turn], text: str) -> None:
+        """Add MHAB-GPT's own earlier answer, clipped so it cannot dominate."""
+        limit = self.settings.slack_thread_bot_answer_max_chars
+        if limit <= 0:
+            return
+        clipped = text if len(text) <= limit else f"{text[:limit].rstrip()} […]"
+        history.append({"role": "assistant", "content": clipped})
+
+    async def _channel_context(
+        self, channel: str, event: dict[str, Any], thread_ts: str | None
+    ) -> list[ContextTurn]:
+        """Recent channel messages as background for the answer (ADR-0010).
+
+        Read with the bot token, so only channels this app has joined can
+        appear. App-authored messages are excluded, which keeps MHAB-GPT's own
+        answers out of its background: a previous answer must never become the
+        evidence for the next one. Any failure yields no context, because
+        context is optional while Drive retrieval stays mandatory.
+        """
+        if not self.settings.slack_context_enabled or event.get("channel_type") == "im":
+            return []
+        try:
+            response = await self.slack.conversations_history(
+                channel=channel, limit=self.settings.slack_context_limit
+            )
+        except Exception as exc:
+            logger.warning("Channel history failed for %s (%s)", channel, exc)
+            return []
+
+        newest = _timestamp(event.get("ts"))
+        oldest_allowed = newest - self.settings.slack_context_max_age_minutes * 60
+        question_ts = str(event.get("ts") or "")
+        context: list[ContextTurn] = []
+        # Slack returns newest first; the engine expects oldest first.
+        for message in reversed(list((response or {}).get("messages", []))):
+            text = str(message.get("text") or "").strip()
+            if not text or message.get("subtype") or message.get("bot_id"):
+                continue
+            author = str(message.get("user") or "")
+            if not author or author == self.bot_user_id:
+                continue
+            ts = _timestamp(message.get("ts"))
+            if str(message.get("ts") or "") == question_ts:
+                continue  # the question itself is already the last history turn
+            if newest and ts and ts < oldest_allowed:
+                continue
+            if thread_ts and str(message.get("thread_ts") or message.get("ts")) == thread_ts:
+                continue  # the current thread is already the conversation
+            context.append(
+                {
+                    "author": await self._display_name(author),
+                    "text": self._strip_mentions(text)[:MAX_CONTEXT_TEXT_CHARS],
+                }
+            )
+        return context[-self.settings.slack_context_limit :]
+
+    async def _display_name(self, user_id: str) -> str:
+        """Display name for a channel message, falling back to the user ID.
+
+        ``users.info`` needs the optional ``users:read`` scope; without it the
+        engine still gets a stable, if less readable, author label.
+        """
+        cached = self._display_names.get(user_id)
+        if cached:
+            return cached
+        name = user_id
+        try:
+            response = await self.slack.users_info(user=user_id)
+            user = (response or {}).get("user") or {}
+            profile = user.get("profile") or {}
+            name = str(profile.get("display_name") or user.get("real_name") or "").strip() or user_id
+        except Exception as exc:
+            logger.debug("users.info failed for %s (%s); using the user ID", user_id, exc)
+        if len(self._display_names) >= MAX_CACHED_DISPLAY_NAMES:
+            self._display_names.clear()
+        self._display_names[user_id] = name[:MAX_CONTEXT_AUTHOR_CHARS]
+        return self._display_names[user_id]
 
     def _strip_mentions(self, text: str) -> str:
         if not self.bot_user_id:
