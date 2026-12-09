@@ -56,10 +56,12 @@ Branches and environments are in
 ## Answer pipeline (in the engine)
 
 Per qualifying Slack event (mention in an allowlisted channel, or DM), the bot
-reads the thread, strips its own mention, and sends the conversation to
-`POST /answer/stream` ([contract](api.md#answer-stream)). The engine:
+reads the thread, strips its own mention, reads recent channel history with the
+Slack bot token as untrusted background (ADR-0010), and sends the conversation
+to `POST /answer/stream` ([contract](api.md#answer-stream)). The engine:
 
-1. Trims the history to `MHAB_LLM_MAX_HISTORY_TOKENS`, newest turns first.
+1. Trims the history to `MHAB_LLM_MAX_HISTORY_TOKENS`, newest turns first, and
+   the optional channel context to `MHAB_LLM_CONTEXT_TOKEN_BUDGET`.
 2. Builds the metadata shortlist (`MHAB_DRIVE_METADATA_CANDIDATE_LIMIT`), with
    Drive full-text matches merged in.
 3. Calls the planner model (`MHAB_LLM_PLANNER_REASONING_EFFORT=none`) to pick
@@ -88,6 +90,10 @@ document bodies memory-only.
 
 - Ignore bot echoes and message subtypes; channels answer `app_mention`, DMs
   answer `message.im`.
+- With `SLACK_CONTEXT_ENABLED`, read recent history of the channel with the bot
+  token (`conversations.history`), drop the app's own messages, and send the
+  rest as `context`; a failed read is logged and the answer continues
+  ([ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md)).
 - One question at a time per channel/thread (an in-process lock): a second
   question gets a "still working" reply rather than a parallel pipeline.
 - Empty allowlists mean "answer everything" (test phase); `SLACK_NON_ALLOWED_BEHAVIOR`

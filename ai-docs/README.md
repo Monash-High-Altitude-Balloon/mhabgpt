@@ -37,6 +37,7 @@ exact commands for contributing and promoting to production.
 | [ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md) | Why the Slack bot replaced Open WebUI and LiteLLM |
 | [ADR-0008](decisions/0008-dev-branch-and-environments.md) | `dev` branch, development environment, and promotion to production |
 | [ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md) | The engine owns the answer pipeline; the Slack bot is an adapter |
+| [ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md) | Recent Slack channel context is read with the bot token, and is background rather than evidence |
 
 ## Documentation conventions
 

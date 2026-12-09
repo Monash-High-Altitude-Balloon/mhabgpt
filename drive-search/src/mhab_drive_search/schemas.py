@@ -97,8 +97,24 @@ class ChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
 
 
+class SlackContextMessage(BaseModel):
+    """One recent Slack message from the asking channel, sent as background.
+
+    The Slack bot is the only Slack client (ADR-0009), so it reads channel
+    history with its own bot token and hands it over here. It is background
+    for resolving references, never Drive evidence, and it never contains a
+    message written by the bot itself (ADR-0010).
+    """
+
+    author: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=4000)
+
+
 class AnswerRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=100)
+    # Oldest first. Empty when the adapter has no channel history to offer;
+    # an adapter that does not send it at all gets the pre-ADR-0010 behaviour.
+    context: list[SlackContextMessage] = Field(default_factory=list, max_length=50)
 
 
 class AnswerSource(BaseModel):
