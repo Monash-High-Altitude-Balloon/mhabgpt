@@ -4,6 +4,7 @@ import asyncio
 from contextlib import suppress
 import logging
 
+import httpx
 from slack_bolt.adapter.socket_mode.async_handler import AsyncSocketModeHandler
 from slack_bolt.app.async_app import AsyncApp
 
@@ -44,7 +45,15 @@ async def run() -> None:
         # and trigger duplicate "Still working..." notices during Drive searches.
         process_before_response=False,
     )
-    bot = MhabSlackBot(settings, engine, app.client, state)
+    bot = MhabSlackBot(
+        settings,
+        engine,
+        app.client,
+        state,
+        # Multipart uploads of equation PNGs go to a signed URL, not Slack's
+        # API host, so they need their own plain HTTP client.
+        upload_client=httpx.AsyncClient(timeout=httpx.Timeout(30.0)),
+    )
     register_handlers(app, bot)
 
     # Probe the engine before connecting so a healthy stack can pass its
@@ -103,6 +112,8 @@ async def run() -> None:
             await handler.close_async()
         await runner.cleanup()
         await engine.aclose()
+        with suppress(Exception):
+            await bot.uploads.aclose()
 
 
 def main() -> None:
