@@ -50,6 +50,7 @@ below), and leftover `LLM_*` or budget lines from older releases are ignored.
 | `SLACK_ALLOWED_CHANNEL_IDS` | empty (test phase) | Comma-separated `C…` IDs; empty allows all |
 | `SLACK_ALLOWED_USER_IDS` | empty (test phase) | Comma-separated `U…` DM allowlist; empty allows all |
 | `SLACK_NON_ALLOWED_BEHAVIOR` | `silent` | `silent` or `reply` for non-allowlisted channels |
+| `SLACK_MATH_IMAGES` | `true` | Render display LaTeX in answers as small PNG image blocks; `false` (or any render/upload failure) degrades to Unicode text |
 | `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
 | `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
 

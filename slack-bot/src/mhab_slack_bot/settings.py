@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     slack_allowed_user_ids: Annotated[list[str], NoDecode] = []
     # "reply" answers non-allowlisted channels in-thread; "silent" ignores them.
     slack_non_allowed_behavior: str = "silent"
+    # Render display LaTeX as small PNG image blocks in answers (Slack shows
+    # no math). Off falls back to Unicode text only; any render or upload
+    # failure degrades one answer the same way without disabling anything.
+    slack_math_images: bool = True
 
     # Drive sidecar (retrieval adapter on the Compose network).
     mhab_drive_service_url: str = "http://drive-search:8091"
