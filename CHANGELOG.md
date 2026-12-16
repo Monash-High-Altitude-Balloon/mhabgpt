@@ -64,6 +64,16 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 - `AGENTS.md` and `ai-docs/` describe the workflow with exact commands, and
   stale Windows-prototype and OpenCode Zen references were removed.
 
+### Fixed
+
+- `deploy/scripts/smoke-test.sh` now accepts a **degraded** Slack bot, which is
+  what its own assertion already said. The bot answers `HTTP 503` whenever it is
+  not fully healthy — its `health_ok()` probe requires the engine to report
+  `ready`, so an unverified Drive root is enough — and `urlopen` raises on that
+  status, so the check aborted before reaching the assertion. Because
+  `auto-deploy.sh` rolls back on a failed smoke test, a good release was being
+  rejected over an external Drive permission.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added
