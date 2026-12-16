@@ -545,8 +545,8 @@ async def test_planner_gets_no_search_when_the_budget_is_zero(monkeypatch):
     assert not any(m["content"].startswith(SEARCH_MARKER) for m in messages)
 
 
-def test_slack_search_budget_keeps_the_newest_and_drops_the_oldest():
-    # The bot sends search hits newest first; the newest must survive.
+def test_slack_search_budget_keeps_the_most_relevant_and_drops_the_least():
+    # The bot sends search hits most relevant first; the most relevant must survive.
     search = _search(*[f"user-{index}" for index in range(11, -1, -1)])
 
     rendered = render_search(
