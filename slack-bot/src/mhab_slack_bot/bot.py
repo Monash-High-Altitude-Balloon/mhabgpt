@@ -53,14 +53,6 @@ GENERIC_FAILURE_NOTICE = "⚠️ Something went wrong while answering this quest
 STILL_WORKING_NOTICE = "Still working on the previous question in this thread — one moment."
 
 
-def _timestamp(value: Any) -> float:
-    """Slack message timestamps as seconds; anything unreadable becomes 0."""
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 @dataclass
 class BotState:
     """Shared state for the loopback health endpoint."""
