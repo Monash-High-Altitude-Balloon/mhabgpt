@@ -21,7 +21,7 @@ exact commands for contributing and promoting to production.
 | [Security](security.md) | Trust boundaries, secret inventory, rotation, audits, and incident response |
 | [Operations](operations.md) | Start/stop, health checks, logs, normal use, and maintenance windows |
 | [Server deployment](deployment.md) | NUC DMZ hosting, one-time provisioning, and the merge-deploy runbook |
-| [GitHub and releases](github.md) | Branches, promotion from `dev` to `main`, CI, GHCR images, releases, and protection |
+| [GitHub and releases](github.md) | Branches, CI, GHCR images, releases, and protection |
 | [Maintenance](maintenance.md) | Backups, restores, dependency updates, rollback, and cleanup |
 | [Current handoff](handoff.md) | Deployment status, known limitations, and next actions |
 | [Branding](branding.md) | Naming identity and the retired WebUI branding history |
@@ -35,10 +35,11 @@ exact commands for contributing and promoting to production.
 | [ADR-0004](decisions/0004-standards-first-integration.md) | Standards-first rule and the narrow exceptions for mandatory retrieval and outbound-only glue |
 | [ADR-0005](decisions/0005-single-vm-container-deployment.md) | Why deployment uses Ubuntu and Docker Compose (amended for the DMZ NUC) |
 | [ADR-0006](decisions/0006-slack-bot-frontend-supersedes-open-webui.md) | Why the Slack bot replaced Open WebUI and LiteLLM |
-| [ADR-0008](decisions/0008-dev-branch-and-environments.md) | `dev` branch, development environment, and promotion to production |
+| [ADR-0008](decisions/0008-dev-branch-and-environments.md) | `dev` branch, development environment, and promotion to production (branch model superseded by ADR-0012) |
 | [ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md) | The engine owns the answer pipeline; the Slack bot is an adapter |
 | [ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md) | Recent Slack channel context is read with the bot token, and is background rather than evidence |
 | [ADR-0011](decisions/0011-slack-math-as-images.md) | Why answer math renders as uploaded PNG images in Slack (Slack shows no LaTeX) |
+| [ADR-0012](decisions/0012-single-production-branch.md) | One production branch: `dev` is retired and every merge to `main` deploys |
 
 ## Documentation conventions
 

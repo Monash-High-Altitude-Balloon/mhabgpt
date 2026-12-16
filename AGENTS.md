@@ -3,13 +3,19 @@
 ## Branches, environments and ownership (read first)
 
 Two developers work in this repository. Follow these rules exactly; they are
-explained in [ADR-0008](ai-docs/decisions/0008-dev-branch-and-environments.md)
-and [ADR-0009](ai-docs/decisions/0009-engine-owns-the-answer-pipeline.md).
+explained in [ADR-0012](ai-docs/decisions/0012-single-production-branch.md),
+[ADR-0009](ai-docs/decisions/0009-engine-owns-the-answer-pipeline.md) and,
+for the environment rules that still stand,
+[ADR-0008](ai-docs/decisions/0008-dev-branch-and-environments.md).
 
 | Branch | Environment | How it deploys |
 | --- | --- | --- |
-| `dev` | Development host, dev Slack app | Manually, from the `dev` checkout |
 | `main` | **Production** (MHAB NUC) | **Automatically, within minutes of every merge** |
+
+`main` is the only long-lived branch, so a merged pull request is a production
+change: verify it on the NUC (engine `/health`, one answer probe, bot `/health`,
+and a real Slack reply when the change is user-visible) before closing the work.
+Use a setting that defaults off when something must merge before it is enabled.
 
 | Path | Owner (GitHub) | Others may change it |
 | --- | --- | --- |
@@ -21,32 +27,25 @@ and [ADR-0009](ai-docs/decisions/0009-engine-owns-the-answer-pipeline.md).
 Exact commands:
 
 ```bash
-# 1. Start work from dev (use bot/<topic> for Slack bot work)
+# 1. Start work from main (use bot/<topic> for Slack bot work)
 git fetch origin
-git switch -c engine/<topic> origin/dev
+git switch -c engine/<topic> origin/main
 
-# 2. Open a pull request into dev; merge it only after CI passes
-gh pr create --base dev --fill
+# 2. Open a pull request into main; merge it only after CI passes and the
+#    other developer has approved it.
+gh pr create --base main --fill
 gh pr merge <number> --squash --delete-branch
-
-# 3. Promote dev to production: open the pull request, then STOP.
-#    Merge only after the other developer has approved it.
-gh pr create --base main --head dev --title "Promote dev to main"
-gh pr merge <number> --merge
-
-# 4. After a hotfix lands on main, bring it back into dev
-gh pr create --base dev --head main --title "Sync main into dev"
-gh pr merge <number> --merge
 ```
 
-A hotfix is the only work that branches from `main`
-(`git switch -c hotfix/<topic> origin/main`, pull request into `main`).
+A hotfix is the same flow with `hotfix/<topic>` branched from `origin/main`.
+An optional second environment (for example R720 VM 85) may check out `main`
+and run a bot with its own Slack app and gateway key; it is a host, not a
+branch, and it never blocks a merge.
 
 Never:
 
-- push directly to `main` or `dev`, force-push either, or delete them;
+- push directly to `main`, force-push it, or delete it;
 - merge into `main` without the other developer's approval, or use `--admin`;
-- squash a `dev` to `main` promotion or a `main` to `dev` sync (use `--merge`);
 - change a path you do not own without its owner's review;
 - break the engine contract without both reviews (adding optional fields
   and new progress phases is allowed; consumers must ignore unknown ones);

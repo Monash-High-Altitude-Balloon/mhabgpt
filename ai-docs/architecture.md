@@ -51,7 +51,7 @@ Compose network: one endpoint, `POST /answer/stream`
 ([ADR-0009](decisions/0009-engine-owns-the-answer-pipeline.md)). The engine
 holds the Drive token and the only model gateway key.
 Branches and environments are in
-[ADR-0008](decisions/0008-dev-branch-and-environments.md) and `AGENTS.md`.
+[ADR-0012](decisions/0012-single-production-branch.md) and `AGENTS.md`.
 
 ## Answer pipeline (in the engine)
 

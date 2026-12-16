@@ -1,6 +1,7 @@
 # ADR-0008: `dev` branch, development environment and promotion to production
 
-- Status: Accepted
+- Status: Accepted for the environments; **branch and promotion model superseded
+  by [ADR-0012](0012-single-production-branch.md) on 2026-12-16** (`dev` deleted)
 - Date: 2026-12-08
 
 ## Context
