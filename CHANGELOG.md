@@ -18,6 +18,17 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   conversation instead of the bare message. Drive stays the only citable source;
   context failures fail open. Bot settings `SLACK_CONTEXT_ENABLED` (default
   off), `SLACK_CONTEXT_LIMIT` (20) and `SLACK_CONTEXT_MAX_AGE_MINUTES` (180).
+- Slack math rendering: Slack shows no LaTeX anywhere (not even in Block Kit
+  `markdown` blocks), so answers with `$…$`/`$$…$$` appeared as raw TeX. The
+  bot now extracts the math from the answer's Markdown: display math renders
+  to a small transparent PNG (matplotlib's built-in mathtext — no system TeX
+  install) uploaded as a private Slack file and shown as an `image` block
+  between the markdown blocks; inline math converts to Unicode text
+  (`10^{-3}` → `10⁻³`, `1.8°/step`) so paragraphs stay intact. Any parse,
+  render or upload failure degrades that answer to the Unicode form instead
+  of failing it. New bot setting `SLACK_MATH_IMAGES` (default `true`;
+  `false` skips images entirely). The Slack app needs the `files:write` bot
+  scope for the uploads.
 - Engine `POST /answer/stream` (ADR-0009): the full grounded-answer pipeline
   (shortlist, planner, selected retrieval with one follow-up round, answer
   call) as Server-Sent Events with `progress` snapshots at least every 10 s,

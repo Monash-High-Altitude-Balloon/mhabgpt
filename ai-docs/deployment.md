@@ -56,6 +56,7 @@ Owner provides both tokens:
 
 - bot token `xoxb-…` with scopes `app_mentions:read`, `chat:write`,
   `channels:history` (plus `groups:history` for private channels),
+  `files:write` (equation images in answers),
   `im:history`, `im:write`;
 - app-level token `xapp-…` with `connections:write`;
 - subscribed bot events: `app_mention`, `message.im`;

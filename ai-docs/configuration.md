@@ -54,6 +54,7 @@ below), and leftover `LLM_*` or budget lines from older releases are ignored.
 | `SLACK_CONTEXT_LIMIT` | `20`; 1-50 | Messages requested from `conversations.history` |
 | `SLACK_CONTEXT_MAX_AGE_MINUTES` | `180`; 1-1440 | How old a channel message may be, measured from the incoming message |
 | `SLACK_THREAD_BOT_ANSWER_MAX_CHARS` | `400`; 0-2000 | Clip MHAB-GPT's own earlier answers in the thread; `0` drops them |
+| `SLACK_MATH_IMAGES` | `true` | Render display LaTeX in answers as small PNG image blocks; `false` (or any render/upload failure) degrades to Unicode text |
 | `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
 | `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
 
