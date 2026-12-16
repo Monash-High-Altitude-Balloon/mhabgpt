@@ -10,7 +10,7 @@ for the environment rules that still stand,
 
 | Branch | Environment | How it deploys |
 | --- | --- | --- |
-| `main` | **Production** (MHAB NUC) | **Automatically, within minutes of every merge** |
+| `main` | **Production** (MHAB NUC) | On every merge: by the host's poll timer where it is installed, otherwise by hand right after the merge |
 
 `main` is the only long-lived branch, so a merged pull request is a production
 change: verify it on the NUC (engine `/health`, one answer probe, bot `/health`,

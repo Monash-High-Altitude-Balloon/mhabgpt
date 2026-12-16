@@ -83,15 +83,16 @@ integration branch of ADR-0008.
 
 | Branch | Environment | Deploys |
 | --- | --- | --- |
-| `engine/<topic>`, `bot/<topic>` | None (CI only) | Never |
-| `main` | Production (MHAB NUC) | Automatically: the poller deploys `main-<shortsha>` within minutes |
+| `engine/<topic>`, `bot/<topic>`, `hotfix/<topic>` | None (CI only) | Never |
+| `main` | Production (MHAB NUC) | On the host: `main-<shortsha>` is published on every merge, and a host with `deploy/systemd/mhabgpt-deploy.timer` installs it within minutes. The MHAB NUC runs no such timer today, so deploys there are manual (`deploy/scripts/build-local.sh`) |
 
 Normal flow:
 
 1. Branch from `origin/main`, make code plus documentation changes together.
 2. Open a pull request into `main`. The other developer reviews and approves
    it; merge (squash is fine) once CI passes.
-3. The poller deploys the merge commit and rolls back to the last good images
+3. Deploy the merge commit (by the timer where it is installed, otherwise by
+   hand). Both paths run the smoke test and roll back to the last good images
    if health or smoke checks fail.
 4. Verify on the NUC (engine `/health`, one answer probe, bot `/health`, and a
    real Slack reply when the change is user-visible) and complete the

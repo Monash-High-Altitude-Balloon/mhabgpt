@@ -30,11 +30,14 @@ later the staging step cost more than it returned:
   (`engine/<topic>`, `bot/<topic>`, `hotfix/<topic>`) branch from `origin/main`
   and return to it by pull request: CI green plus one approving review from the
   other developer, squash for features.
-- Every merge to `main` publishes `main-<shortsha>` images and the NUC poller
+- Every merge to `main` publishes `main-<shortsha>` images, and a host that
+  installs the repository's poll timer (`deploy/systemd/mhabgpt-deploy.timer`)
   deploys them within minutes, so a merged pull request **is** a production
-  change. Verification happens on the NUC through its normal client path (engine
-  `/health`, one answer probe, bot `/health`, and a real Slack reply when the
-  change is user-visible) before the work is closed.
+  change. The MHAB NUC does not install that timer today (no unit present, and
+  anonymous package pulls are denied), so a merge there is deployed by hand with
+  `deploy/scripts/build-local.sh`. Either way, verify on the host through its
+  normal client path (engine `/health`, one answer probe, bot `/health`, and a
+  real Slack reply when the change is user-visible) before the work is closed.
 - Changes that must merge before they are enabled use a setting that defaults
   off, the pattern ADR-0010 already uses (`SLACK_CONTEXT_ENABLED=false`).
 - An optional second environment is a **host, not a branch**: R720 VM 85 or any
