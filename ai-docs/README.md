@@ -40,6 +40,7 @@ exact commands for contributing and promoting to production.
 | [ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md) | Recent Slack channel context is read with the bot token, and is background rather than evidence |
 | [ADR-0011](decisions/0011-slack-math-as-images.md) | Why answer math renders as uploaded PNG images in Slack (Slack shows no LaTeX) |
 | [ADR-0012](decisions/0012-single-production-branch.md) | One production branch: `dev` is retired and every merge to `main` deploys |
+| [ADR-0013](decisions/0013-slack-message-search.md) | Slack message search is answer background alongside Drive, never a citable source |
 
 ## Documentation conventions
 

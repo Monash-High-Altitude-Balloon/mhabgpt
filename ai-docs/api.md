@@ -94,6 +94,9 @@ Request (the engine trims history to `MHAB_LLM_MAX_HISTORY_TOKENS`; the last
   ],
   "context": [
     {"author": "Priya", "text": "we need a new payload door gasket"}
+  ],
+  "search": [
+    {"author": "Sam", "channel": "payload-log", "text": "we standardized on the Viton gasket"}
   ]
 }
 ```
@@ -104,7 +107,12 @@ of before [ADR-0010](decisions/0010-slack-channel-context-with-bot-token.md)):
 recent messages from the asking Slack channel, oldest first, at most 50 entries
 of `author` (1-80) and `text` (1-4,000). The engine renders it as one untrusted
 background system message inside `MHAB_LLM_CONTEXT_TOKEN_BUDGET`, dropping the
-oldest entries first. It is never a source: `sources[]` always comes from Drive. Response: `text/event-stream`, one JSON object per `data:` line.
+oldest entries first. `search` is also optional (before
+[ADR-0013](decisions/0013-slack-message-search.md) behaviour when omitted):
+Slack messages found by searching with the question, most relevant first, at most 20
+entries of `author` (1-80), `channel` (1-80) and `text` (1-4,000), rendered as
+a second untrusted background message inside `MHAB_LLM_SEARCH_TOKEN_BUDGET`.
+Neither is ever a source: `sources[]` always comes from Drive. Response: `text/event-stream`, one JSON object per `data:` line.
 
 | Event | Fields | When |
 | --- | --- | --- |

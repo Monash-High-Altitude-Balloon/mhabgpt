@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     slack_context_enabled: bool = False
     slack_context_limit: int = Field(default=20, ge=1, le=50)
     slack_context_max_age_minutes: int = Field(default=180, ge=5, le=1440)
+    # Slack message search as extra answer background (ADR-0013). The Real-
+    # time Search API needs the search:read.public bot scope (an app
+    # reinstall) and runs with the action_token of the asking event, so it
+    # stays off until operators grant it. Hits from the workspace's public
+    # channels are sent to the engine as untrusted discussion; failures fail
+    # open like the context.
+    slack_search_enabled: bool = False
+    slack_search_limit: int = Field(default=10, ge=1, le=20)
     # The bot's own earlier answers stay in the thread, clipped so one long
     # answer cannot dominate the window; 0 drops them (they are still never
     # part of the channel context).

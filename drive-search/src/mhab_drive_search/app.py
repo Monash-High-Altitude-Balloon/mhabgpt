@@ -287,7 +287,7 @@ async def answer_stream(request: AnswerRequest) -> StreamingResponse:
             )
             try:
                 result = await pipeline.run(
-                    request.messages, report_progress, request.context
+                    request.messages, report_progress, request.context, request.search
                 )
             except AnswerError as exc:
                 queue.put_nowait({"type": "error", "code": exc.code, "detail": str(exc), **exc.extra})
