@@ -381,7 +381,9 @@ class AnswerPipeline:
 
         slack_context = render_context(context, self.settings.context_token_budget)
         try:
-            evidence = await self._retrieve(question[:4000], progress)
+            # The planner needs the same background the answer model sees: without it a
+            # follow-up such as "And the one before?" is retrieved on the raw message.
+            evidence = await self._retrieve(question[:4000], progress, slack_context)
         except AnswerError:
             raise
         except Exception as exc:

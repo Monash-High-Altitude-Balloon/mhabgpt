@@ -377,6 +377,58 @@ async def test_answer_stream_without_context_is_the_pre_adr_0010_payload(monkeyp
     assert len(messages) == 3  # rules + evidence + the single question
 
 
+def _planner_messages(gateway: FakeGateway) -> list[dict[str, str]]:
+    """The messages of the planner call, which is not the last request."""
+    return next(
+        request["messages"]
+        for request in gateway.requests
+        if "retrieval planner" in request["messages"][0]["content"]
+    )
+
+
+@pytest.mark.anyio
+async def test_planner_selects_files_with_the_slack_context_attached(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch, FakeService(), gateway, context=_context("ada", "grace")
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    messages = _planner_messages(gateway)
+    rendered = [m for m in messages if m["content"].startswith(CONTEXT_MARKER)]
+    assert len(rendered) == 1, "the planner must receive the rendered background once"
+    # Background before the question it clarifies; the payload stays last.
+    assert messages.index(rendered[0]) == 1
+    assert messages[-1]["role"] == "user" and "question" in messages[-1]["content"]
+    assert "payload door" in rendered[0]["content"]
+
+
+@pytest.mark.anyio
+async def test_planner_without_context_is_the_pre_adr_0010_request(monkeypatch):
+    gateway = FakeGateway()
+    await _stream(monkeypatch, FakeService(), gateway)
+
+    messages = _planner_messages(gateway)
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in messages)
+    assert len(messages) == 2  # planner rules + the question and candidates
+
+
+@pytest.mark.anyio
+async def test_planner_gets_no_context_when_the_budget_is_zero(monkeypatch):
+    gateway = FakeGateway()
+    status, _events = await _stream(
+        monkeypatch,
+        FakeService(),
+        gateway,
+        context=_context("ada"),
+        answer_settings=_answer_settings(context_token_budget=0),
+    )
+
+    assert status == 200
+    messages = _planner_messages(gateway)
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in messages)
+
+
 def test_slack_context_budget_keeps_the_newest_and_drops_the_oldest():
     context = _context(*[f"user-{index}" for index in range(12)])
 

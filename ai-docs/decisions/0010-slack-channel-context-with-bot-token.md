@@ -38,8 +38,10 @@ refresh that person's token.
    kept but clipped to `SLACK_THREAD_BOT_ANSWER_MAX_CHARS`.
 4. **Channel context is background, never evidence.** The engine renders it as
    one system message behind a `RECENT_SLACK_CONTEXT` header, inside its own
-   budget (`MHAB_LLM_CONTEXT_TOKEN_BUDGET`). Drive remains the only citable
-   source, and the retrieval question is still the last user message.
+   budget (`MHAB_LLM_CONTEXT_TOKEN_BUDGET`), and attaches it to both the planner
+   and the answer request so file selection sees the conversation too. Drive
+   remains the only citable source, and the retrieval question is still the last
+   user message.
 5. **Context fails open, retrieval still fails closed.** A missing scope, rate
    limit or network error on `conversations.history` is logged and the answer
    proceeds on thread history alone.
