@@ -76,8 +76,10 @@ reads the thread, strips its own mention, and sends the conversation to
 Throughout, it streams `progress` events (at least every 10 seconds), then one
 `answer` or one `error` with a stable `code`. The bot edits its in-thread
 status message from the progress events (at most every 3 seconds within a
-phase), deletes it, and posts the answer as a Slack markdown block, or maps
-the error code to a fail-closed notice.
+phase), deletes it, and posts the answer as Slack blocks (markdown plus one
+image block per rendered display formula; Slack shows no LaTeX, so the bot
+renders math to small PNGs, or to Unicode text when images are off or an
+upload fails), or maps the error code to a fail-closed notice.
 
 Invariants (binding, `AGENTS.md`): **retrieve before every generation** and
 **fail closed** (engine or Drive unavailable → visible in-thread error, never a
@@ -95,6 +97,10 @@ document bodies memory-only.
 - A loopback `/health` endpoint reports `status`, `websocket_connected`,
   `drive_service_ok` (engine `ready` and `answer_configured`) and
   `last_answer_at` for the Compose healthcheck.
+- Slack renders no LaTeX, so the bot converts math in answers: display math
+  becomes small uploaded PNG image blocks (`SLACK_MATH_IMAGES`, `files:write`),
+  inline math becomes Unicode text; any render or upload failure degrades the
+  answer to text instead of failing the thread (ADR-0011).
 - Engine error codes map to notices: `retrieval_unavailable` and the bot-side
   `engine_unreachable` (connection failure, non-200, or a stream without an
   answer) post fail-closed errors; `model_busy` names the engine's retry

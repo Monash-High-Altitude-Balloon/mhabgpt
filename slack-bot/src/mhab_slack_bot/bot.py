@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from .engine import EngineError, Turn, describe_progress
+from .mathblocks import build_answer_blocks
 from .settings import Settings
 
 
@@ -86,11 +87,15 @@ class MhabSlackBot:
         engine: Any,
         slack_client: Any,
         state: BotState,
+        upload_client: Any = None,
     ) -> None:
         self.settings = settings
         self.engine = engine
         self.slack = slack_client
         self.state = state
+        # Separate client for equation-PNG uploads (multipart POSTs to the
+        # signed files upload URL, not the engine).
+        self.uploads = upload_client
         self.bot_user_id: str | None = None
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -232,14 +237,25 @@ class MhabSlackBot:
 
     async def _post(self, channel: str, thread_ts: str | None, text: str) -> None:
         try:
-            # The message text stays the plain fallback (notifications, search);
-            # the markdown block asks Slack to render the model's Markdown
-            # itself, instead of showing ** and raw [label](url) links.
+            # Slack renders no LaTeX anywhere (not even in markdown blocks),
+            # so display math becomes small uploaded PNG image blocks and
+            # inline math becomes Unicode text; the message text stays the
+            # plain fallback (notifications, search).
+            try:
+                blocks, fallback = await build_answer_blocks(
+                    text,
+                    self.slack,
+                    self.uploads,
+                    images_enabled=self.settings.slack_math_images,
+                )
+            except Exception:  # pragma: no cover - defensive: never lose the answer
+                logger.exception("Math layout failed; posting plain Markdown to %s", channel)
+                blocks, fallback = [{"type": "markdown", "text": text[:11900]}], text
             await self.slack.chat_postMessage(
                 channel=channel,
                 thread_ts=thread_ts,
-                text=text[:39000],
-                blocks=[{"type": "markdown", "text": text[:11900]}],
+                text=fallback[:39000],
+                blocks=blocks,
             )
         except Exception:
             logger.exception("Could not post the final reply to %s", channel)

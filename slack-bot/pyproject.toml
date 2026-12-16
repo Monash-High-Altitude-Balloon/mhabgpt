@@ -10,11 +10,16 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
     "aiohttp>=3.10,<4",
     "httpx>=0.27,<1",
+    # Display math → PNG without a system TeX (matplotlib's mathtext engine).
+    "matplotlib>=3.8,<4",
+    "numpy",
     "pydantic>=2.9,<3",
     # 2.8+ for NoDecode (comma-separated list fields from the environment).
     "pydantic-settings>=2.8,<3",
     "slack-bolt>=1.22,<2",
     "slack-sdk>=3.33,<4",
+    # Inline math → Unicode text (10^{-3} → 10⁻³).
+    "unicodeitplus>=0.3,<1",
 ]
 
 [project.optional-dependencies]
