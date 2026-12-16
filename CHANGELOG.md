@@ -9,6 +9,15 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Added
 
+- Recent Slack channel context (ADR-0010): the bot reads the channel's recent
+  messages with its own bot token (its own replies excluded) and sends them as
+  the optional `context` array on `POST /answer/stream`. The engine renders them
+  as one untrusted background message, capped by
+  `MHAB_LLM_CONTEXT_TOKEN_BUDGET` (default 1200), for both the retrieval planner
+  and the answer call, so a follow-up like "And the one before?" retrieves on the
+  conversation instead of the bare message. Drive stays the only citable source;
+  context failures fail open. Bot settings `SLACK_CONTEXT_ENABLED` (default
+  off), `SLACK_CONTEXT_LIMIT` (20) and `SLACK_CONTEXT_MAX_AGE_MINUTES` (180).
 - Slack math rendering: Slack shows no LaTeX anywhere (not even in Block Kit
   `markdown` blocks), so answers with `$…$`/`$$…$$` appeared as raw TeX. The
   bot now extracts the math from the answer's Markdown: display math renders

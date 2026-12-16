@@ -286,7 +286,9 @@ async def answer_stream(request: AnswerRequest) -> StreamingResponse:
                 drive_settings, answer_settings, service, LLMClient(answer_settings, http_client)
             )
             try:
-                result = await pipeline.run(request.messages, report_progress)
+                result = await pipeline.run(
+                    request.messages, report_progress, request.context
+                )
             except AnswerError as exc:
                 queue.put_nowait({"type": "error", "code": exc.code, "detail": str(exc), **exc.extra})
             except Exception:

@@ -23,8 +23,13 @@ logger = logging.getLogger(__name__)
 # Contract bounds from schemas.AnswerRequest / ChatMessage.
 MAX_MESSAGES = 100
 MAX_CONTENT_CHARS = 20000
+# Contract bounds from schemas.SlackContextMessage (ADR-0010).
+MAX_CONTEXT_MESSAGES = 50
+MAX_CONTEXT_AUTHOR_CHARS = 80
+MAX_CONTEXT_TEXT_CHARS = 4000
 
 Turn = dict[str, str]
+ContextTurn = dict[str, str]
 ProgressCallback = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -53,6 +58,21 @@ def bounded_messages(history: list[Turn]) -> list[Turn]:
     return messages[-MAX_MESSAGES:]
 
 
+def bounded_context(context: list[ContextTurn] | None) -> list[ContextTurn]:
+    """Clip channel background to the contract bounds (ADR-0010).
+
+    Empty entries are dropped, so a bot with the feature off sends exactly the
+    payload it sends today.
+    """
+    kept: list[ContextTurn] = []
+    for item in context or []:
+        author = str(item.get("author") or "").strip()[:MAX_CONTEXT_AUTHOR_CHARS]
+        text = str(item.get("text") or "").strip()[:MAX_CONTEXT_TEXT_CHARS]
+        if author and text:
+            kept.append({"author": author, "text": text})
+    return kept[-MAX_CONTEXT_MESSAGES:]
+
+
 class EngineClient:
     def __init__(self, settings: Settings, client: httpx.AsyncClient | None = None) -> None:
         self.settings = settings
@@ -75,15 +95,28 @@ class EngineClient:
             return False
         return body.get("status") == "ready" and body.get("answer_configured") is not False
 
-    async def answer(self, history: list[Turn], on_progress: ProgressCallback) -> dict[str, Any]:
-        """Return the engine's ``answer`` event, or raise ``EngineError``."""
+    async def answer(
+        self,
+        history: list[Turn],
+        on_progress: ProgressCallback,
+        context: list[ContextTurn] | None = None,
+    ) -> dict[str, Any]:
+        """Return the engine's ``answer`` event, or raise ``EngineError``.
+
+        ``context`` is optional recent-channel background (ADR-0010); it is
+        omitted entirely when empty so an older engine sees the same payload.
+        """
         messages = bounded_messages(history)
+        payload: dict[str, Any] = {"messages": messages}
+        rendered_context = bounded_context(context)
+        if rendered_context:
+            payload["context"] = rendered_context
         try:
             async with self._client.stream(
                 "POST",
                 f"{self._base}/answer/stream",
                 headers={"Authorization": f"Bearer {self.settings.mhab_drive_service_token}"},
-                json={"messages": messages},
+                json=payload,
             ) as response:
                 if response.status_code != 200:
                     raise EngineError("engine_unreachable", f"HTTP {response.status_code}")
