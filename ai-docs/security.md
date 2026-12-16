@@ -38,6 +38,12 @@ Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
   labelled as background, excluded from citations, and unable to widen Drive
   scope or change credentials. MHAB-GPT's own messages are dropped, so an earlier
   answer is not fed back as its own evidence.
+- Slack search results (ADR-0013) come from the Real-time Search API with the
+  bot token, so Slack itself limits them to the workspace's public channels;
+  the per-interaction `action_token` ties each search to the message that
+  triggered it. Results are untrusted like every other Slack input: bounded by
+  their own token budget, labelled as background, excluded from citations, and
+  unable to widen Drive scope or change credentials.
 
 ## Non-negotiable invariants
 

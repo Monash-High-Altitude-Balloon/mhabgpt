@@ -54,6 +54,8 @@ below), and leftover `LLM_*` or budget lines from older releases are ignored.
 | `SLACK_CONTEXT_LIMIT` | `20`; 1-50 | Messages requested from `conversations.history` |
 | `SLACK_CONTEXT_MAX_AGE_MINUTES` | `180`; 5-1440 | How old a channel message may be, measured from the incoming message |
 | `SLACK_THREAD_BOT_ANSWER_MAX_CHARS` | `400`; 0-4000 | Clip MHAB-GPT's own earlier answers in the thread; `0` drops them |
+| `SLACK_SEARCH_ENABLED` | `false` | Search Slack messages with the question (bot token, Real-time Search API) and send the hits as `search` (ADR-0013). Needs the `search:read.public` bot scope and an app reinstall |
+| `SLACK_SEARCH_LIMIT` | `10`; 1-20 | Most-relevant hits requested from `assistant.search.context` and sent to the engine |
 | `SLACK_MATH_IMAGES` | `true` | Render display LaTeX in answers as small PNG image blocks; `false` (or any render/upload failure) degrades to Unicode text |
 | `HEALTH_HOST` | `127.0.0.1` | Loopback health listener bind |
 | `HEALTH_PORT` | `8092`; 1024-65535 | Loopback health listener port |
@@ -105,6 +107,7 @@ endpoint returns the `not_configured` error and retrieval endpoints still work.
 | `MAX_ANSWER_TOKENS` | `1200`; 200-8000 | Answer length ceiling |
 | `MAX_HISTORY_TOKENS` | `6000`; 1000-24000 | Conversation budget, newest turns first |
 | `CONTEXT_TOKEN_BUDGET` | `1200`; 0-8000 | Budget for the optional Slack channel context (ADR-0010); `0` disables it |
+| `SEARCH_TOKEN_BUDGET` | `1200`; 0-8000 | Budget for the optional Slack search results (ADR-0013); `0` disables them |
 | `TIMEOUT_SECONDS` | `120`; 5-600 | Per-request gateway timeout |
 | `MAX_RETRIES` | `5`; 0-12 | Retries for 408, 429 and 5xx |
 | `RETRY_BASE_SECONDS` | `2`; 0.1-60 | Exponential backoff base (with jitter) |

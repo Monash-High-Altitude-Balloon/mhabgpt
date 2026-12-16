@@ -9,6 +9,19 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Added
 
+- Slack message search as answer background (ADR-0013): the bot runs the
+  question through Slack's Real-time Search API (`assistant.search.context`,
+  bot token plus the asking event's `action_token`, since the legacy
+  `search.messages` is user-token only) and sends the hits to
+  `POST /answer/stream` as the optional `search` array. The engine renders them
+  under a `SLACK_SEARCH_RESULTS` header inside `MHAB_LLM_SEARCH_TOKEN_BUDGET`
+  (default 1200), for both the retrieval planner and the answer call: an answer
+  can now cite Drive **and** mention relevant older Slack discussion with its
+  channel and author, while `sources[]` stays Drive-only. The bot's own
+  messages and the asking conversation are excluded and search failures fail
+  open. Needs the `search:read.public` bot scope (app reinstall), so bot
+  settings `SLACK_SEARCH_ENABLED` (default off) and `SLACK_SEARCH_LIMIT` (10)
+  keep it dark until granted.
 - Recent Slack channel context (ADR-0010): the bot reads the channel's recent
   messages with its own bot token (its own replies excluded) and sends them as
   the optional `context` array on `POST /answer/stream`. The engine renders them
