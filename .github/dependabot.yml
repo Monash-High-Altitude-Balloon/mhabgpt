@@ -1,29 +1,25 @@
-# Updates target dev so they are tested on the development host before a
-# promotion reaches production (ADR-0008).
+# Updates target the default branch (`main`), which is production: each merged
+# update is published as `main-<shortsha>` and deployed by the NUC poller
+# (ADR-0012, superseding the `dev` target of ADR-0008).
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    target-branch: dev
     schedule:
       interval: monthly
   - package-ecosystem: pip
     directory: /drive-search
-    target-branch: dev
     schedule:
       interval: monthly
   - package-ecosystem: pip
     directory: /slack-bot
-    target-branch: dev
     schedule:
       interval: monthly
   - package-ecosystem: docker
     directory: /drive-search
-    target-branch: dev
     schedule:
       interval: monthly
   - package-ecosystem: docker
     directory: /slack-bot
-    target-branch: dev
     schedule:
       interval: monthly

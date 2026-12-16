@@ -39,6 +39,11 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Changed
 
+- Single production branch (ADR-0012): `dev` is retired, so a pull request into
+  `main` is the change and its merge is what the NUC deploys (by hand there
+  today; the poll timer is optional per host). Dependabot targets `main`, CI
+  push builds run on `main` only, and an optional second environment is a host
+  (for example R720 VM 85) rather than a branch.
 - The Slack bot calls the engine's `POST /answer/stream` (ADR-0009 steps 2
   and 3): `pipeline.py`, `llm.py` and the bot's `LLM_*`, model, reasoning and
   budget settings are removed (old lines are ignored); the engine holds the

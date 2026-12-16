@@ -27,7 +27,7 @@ credential, or production secret to the maintainer or commit it to Git.
 
 `.github/workflows/ci.yml` runs the sidecar and Slack bot test suites,
 compiles Python sources, and builds both container images for every pull
-request and every push to `main` or `dev`.
+request and every push to `main`.
 
 `.github/workflows/publish-main.yml` runs on every merge to `main` and
 publishes, for both images, the moving `main` tag plus an immutable
@@ -54,8 +54,9 @@ needs a narrowly scoped read-only GitHub credential (fine-grained,
 never enter this repository.
 
 Dependabot opens monthly update pull requests for GitHub Actions, Python, and
-Docker dependencies against `dev`. These are proposals, not automatic
-production releases; they reach `main` only through a promotion.
+Docker dependencies against the default branch (`main`). These are proposals,
+not automatic production releases: each still needs a review, and merging one
+deploys it.
 
 ## Versioning
 
@@ -73,34 +74,36 @@ capabilities, and PATCH for fixes. To prepare a release, update `VERSION`,
 both `pyproject.toml` files and a dated `CHANGELOG.md` section in one
 commit, merge it with CI passing, then tag that commit.
 
-## Branches, promotion and releases
+## Branches and releases
 
 The rules for people and agents, with exact commands, are in the repository
 `AGENTS.md`; the reasoning is in
-[ADR-0008](decisions/0008-dev-branch-and-environments.md).
+[ADR-0012](decisions/0012-single-production-branch.md), which retired the `dev`
+integration branch of ADR-0008.
 
 | Branch | Environment | Deploys |
 | --- | --- | --- |
-| `engine/<topic>`, `bot/<topic>` | None (CI only) | Never |
-| `dev` | Development host, dev Slack app | By hand: `deploy/scripts/build-local.sh` from the `dev` checkout |
-| `main` | Production (MHAB NUC) | Automatically: the poller deploys `main-<shortsha>` within minutes |
+| `engine/<topic>`, `bot/<topic>`, `hotfix/<topic>` | None (CI only) | Never |
+| `main` | Production (MHAB NUC) | On the host: `main-<shortsha>` is published on every merge, and a host with `deploy/systemd/mhabgpt-deploy.timer` installs it within minutes. The MHAB NUC runs no such timer today, so deploys there are manual (`deploy/scripts/build-local.sh`) |
 
 Normal flow:
 
-1. Branch from `origin/dev`, make code plus documentation changes together.
-2. Open a pull request into `dev`; merge it (squash is fine) after CI passes.
-3. Deploy `dev` to the development host and test in the dev Slack channel.
-4. Open a pull request from `dev` into `main`. The other developer reviews
-   and approves it; merge with a **merge commit** (`gh pr merge --merge`).
-   The poller deploys it and rolls back to the last good images if health or
-   smoke checks fail.
-5. Complete the acceptance checklist in `deployment.md`.
+1. Branch from `origin/main`, make code plus documentation changes together.
+2. Open a pull request into `main`. The other developer reviews and approves
+   it; merge (squash is fine) once CI passes.
+3. Deploy the merge commit (by the timer where it is installed, otherwise by
+   hand). Both paths run the smoke test and roll back to the last good images
+   if health or smoke checks fail.
+4. Verify on the NUC (engine `/health`, one answer probe, bot `/health`, and a
+   real Slack reply when the change is user-visible) and complete the
+   acceptance checklist in `deployment.md`.
 
-Hotfix: branch from `origin/main`, pull request into `main` with the other
-developer's approval, then open a pull request from `main` into `dev` and
-merge it with a merge commit.
+Hotfix: the same flow, branched from `origin/main` as `hotfix/<topic>`.
 
-Pinned release (optional, after a promotion):
+An optional second environment (for example R720 VM 85) checks out `main` and
+runs its own Slack app and gateway key; it is a host, not a branch.
+
+Pinned release (optional):
 
 1. Bump `VERSION`, both `pyproject.toml` files, both `__init__.py` versions
    and add a dated `CHANGELOG.md` section, through the normal flow.
@@ -125,11 +128,6 @@ a merge deploy fails health or smoke checks.
   `container-builds` (the poller treats origin/main HEAD as deployable, so
   CI is its gate);
 - enforced for administrators; force pushes and deletion disabled.
-
-`dev`:
-
-- pull request required (no approval), the same four required checks,
-  enforced for administrators; force pushes and deletion disabled.
 
 If one developer is unavailable for a long period, the other may relax the
 `main` review requirement deliberately, records why in `handoff.md`, and
