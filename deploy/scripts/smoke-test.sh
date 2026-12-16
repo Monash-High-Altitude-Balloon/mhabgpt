@@ -8,8 +8,25 @@ cd "$deploy_dir"
 # The engine must also report answer_configured, or the bot cannot answer.
 docker compose exec -T drive-search python -c \
   "import json, urllib.request; result=json.load(urllib.request.urlopen('http://127.0.0.1:8091/health', timeout=5)); assert result['status'] in {'ready','verification_pending','authorization_required'}, result; assert result.get('answer_configured') is True, 'MHAB_LLM_* is missing or invalid in secrets/drive-search.env'"
-docker compose exec -T slack-bot python -c \
-  "import json, urllib.request; result=json.load(urllib.request.urlopen('http://127.0.0.1:8092/health', timeout=5)); assert result['status'] in {'ok','degraded'}"
+docker compose exec -T slack-bot python - <<'PY'
+# The bot answers HTTP 503 whenever it is degraded, and urllib raises on 503,
+# so read the payload from the error as well. A degraded bot is expected when
+# the engine cannot report `ready` (for example while the Drive root is still
+# unverified) and must not fail a deploy: auto-deploy.sh rolls back on a
+# non-zero smoke test, which would otherwise reject a good release because of
+# an external permission.
+import json
+import urllib.error
+import urllib.request
+
+try:
+    body = urllib.request.urlopen("http://127.0.0.1:8092/health", timeout=5).read()
+except urllib.error.HTTPError as error:
+    body = error.read()
+result = json.loads(body)
+assert result["status"] in {"ok", "degraded"}, result
+print("slack-bot health:", result["status"])
+PY
 
 # The model gateway path: one minimal chat completion from inside the engine
 # container proves MHAB_LLM_BASE_URL reachability, a valid MHAB_LLM_API_KEY,

@@ -91,7 +91,11 @@ The smoke test checks that the engine reports `answer_configured: true` and
 sends one minimal chat completion to `MHAB_LLM_BASE_URL` from inside the
 engine container (proves gateway reachability, a valid `MHAB_LLM_API_KEY`, and
 a resolvable model, at a few tokens' cost). A typo in an `MHAB_LLM_*` value
-does not stop the engine from starting; this check is the gate. Mention the
+does not stop the engine from starting; this check is the gate. The bot check
+accepts `ok` **and** `degraded`: the bot answers `HTTP 503` while its engine
+probe cannot report `ready` (an unverified Drive root is enough), and
+`auto-deploy.sh` rolls back on a failed smoke test, so a degraded bot must not
+reject the release. Mention the
 bot in an allowlisted Slack channel with a known
 nested Drive document question and confirm the cited in-thread answer.
 There is no signup, administrator account, or NPM configuration to do:
