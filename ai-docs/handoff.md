@@ -1,6 +1,24 @@
 # Current handoff
 
-Last updated: 2026-12-08 (Australia/Sydney)
+Last updated: 2026-12-16 (Australia/Sydney). The status table below is the
+2026-12-08 pass; the dated section at the top is current.
+
+## 2026-12-16: single production branch (ADR-0012)
+
+`dev` is deleted. PR #22 promoted its only undeployed content (#21, Slack math
+images) to `main` as merge commit `16ad642`, approved by the second code owner,
+and the branch and its protection were removed the same day. Work now branches
+from `origin/main` and merges straight back into it; every merge publishes
+`main-<shortsha>`. The NUC runs no poll timer (no `mhabgpt-deploy.timer` unit is
+installed and anonymous package pulls are denied), so the deploy there is run by
+hand with `deploy/scripts/build-local.sh`, as it was for `16ad642`. Dependabot
+targets `main`, and CI push builds run on `main` only. A second environment is a
+host, not a branch: R720 VM 85 (or any machine) may check out `main` with its own
+Slack app and gateway key.
+
+Outstanding for #21 on production: the Slack app still needs the `files:write`
+bot scope plus a reinstall to upload formula images; until then answers show the
+Unicode-text math fallback, which is readable.
 
 ## Status
 

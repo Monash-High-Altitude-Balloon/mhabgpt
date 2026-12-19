@@ -34,6 +34,25 @@ class Settings(BaseSettings):
     # retries, so much longer than a single retrieval call.
     engine_timeout_seconds: float = Field(default=300.0, ge=30.0, le=900.0)
 
+    # Recent channel context for grounded answers (ADR-0010). Reading history
+    # needs the channels:history bot scope (plus groups:history for private
+    # channels), so it stays off until the app is reinstalled with them.
+    slack_context_enabled: bool = False
+    slack_context_limit: int = Field(default=20, ge=1, le=50)
+    slack_context_max_age_minutes: int = Field(default=180, ge=5, le=1440)
+    # Slack message search as extra answer background (ADR-0013). The Real-
+    # time Search API needs the search:read.public bot scope (an app
+    # reinstall) and runs with the action_token of the asking event, so it
+    # stays off until operators grant it. Hits from the workspace's public
+    # channels are sent to the engine as untrusted discussion; failures fail
+    # open like the context.
+    slack_search_enabled: bool = False
+    slack_search_limit: int = Field(default=10, ge=1, le=20)
+    # The bot's own earlier answers stay in the thread, clipped so one long
+    # answer cannot dominate the window; 0 drops them (they are still never
+    # part of the channel context).
+    slack_thread_bot_answer_max_chars: int = Field(default=400, ge=0, le=4000)
+
     # Loopback health endpoint for the Compose healthcheck.
     health_host: str = "127.0.0.1"
     health_port: int = Field(default=8092, ge=1024, le=65535)

@@ -30,6 +30,20 @@ Slack user -> Slack workspace -> outbound Socket Mode WSS -> Slack bot
   test phase with real Drive data.
 - Slack message content is untrusted input to the bot; it can select files
   only through the sidecar, which revalidates the fixed root.
+- Recent-channel context (ADR-0010) is read with the bot token, so Slack itself
+  limits it to channels the app has joined: `channels:history` for public and
+  `groups:history` for private channels. No Slack user token is used anywhere,
+  so the pipeline never reads as a person and never sees a person's full
+  workspace history. Context is untrusted like every other input: bounded,
+  labelled as background, excluded from citations, and unable to widen Drive
+  scope or change credentials. MHAB-GPT's own messages are dropped, so an earlier
+  answer is not fed back as its own evidence.
+- Slack search results (ADR-0013) come from the Real-time Search API with the
+  bot token, so Slack itself limits them to the workspace's public channels;
+  the per-interaction `action_token` ties each search to the message that
+  triggered it. Results are untrusted like every other Slack input: bounded by
+  their own token budget, labelled as background, excluded from citations, and
+  unable to widen Drive scope or change credentials.
 
 ## Non-negotiable invariants
 

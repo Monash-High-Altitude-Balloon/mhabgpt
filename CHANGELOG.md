@@ -9,6 +9,28 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Added
 
+- Slack message search as answer background (ADR-0013): the bot runs the
+  question through Slack's Real-time Search API (`assistant.search.context`,
+  bot token plus the asking event's `action_token`, since the legacy
+  `search.messages` is user-token only) and sends the hits to
+  `POST /answer/stream` as the optional `search` array. The engine renders them
+  under a `SLACK_SEARCH_RESULTS` header inside `MHAB_LLM_SEARCH_TOKEN_BUDGET`
+  (default 1200), for both the retrieval planner and the answer call: an answer
+  can now cite Drive **and** mention relevant older Slack discussion with its
+  channel and author, while `sources[]` stays Drive-only. The bot's own
+  messages and the asking conversation are excluded and search failures fail
+  open. Needs the `search:read.public` bot scope (app reinstall), so bot
+  settings `SLACK_SEARCH_ENABLED` (default off) and `SLACK_SEARCH_LIMIT` (10)
+  keep it dark until granted.
+- Recent Slack channel context (ADR-0010): the bot reads the channel's recent
+  messages with its own bot token (its own replies excluded) and sends them as
+  the optional `context` array on `POST /answer/stream`. The engine renders them
+  as one untrusted background message, capped by
+  `MHAB_LLM_CONTEXT_TOKEN_BUDGET` (default 1200), for both the retrieval planner
+  and the answer call, so a follow-up like "And the one before?" retrieves on the
+  conversation instead of the bare message. Drive stays the only citable source;
+  context failures fail open. Bot settings `SLACK_CONTEXT_ENABLED` (default
+  off), `SLACK_CONTEXT_LIMIT` (20) and `SLACK_CONTEXT_MAX_AGE_MINUTES` (180).
 - Slack math rendering: Slack shows no LaTeX anywhere (not even in Block Kit
   `markdown` blocks), so answers with `$…$`/`$$…$$` appeared as raw TeX. The
   bot now extracts the math from the answer's Markdown: display math renders
@@ -30,6 +52,11 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
 
 ### Changed
 
+- Single production branch (ADR-0012): `dev` is retired, so a pull request into
+  `main` is the change and its merge is what the NUC deploys (by hand there
+  today; the poll timer is optional per host). Dependabot targets `main`, CI
+  push builds run on `main` only, and an optional second environment is a host
+  (for example R720 VM 85) rather than a branch.
 - The Slack bot calls the engine's `POST /answer/stream` (ADR-0009 steps 2
   and 3): `pipeline.py`, `llm.py` and the bot's `LLM_*`, model, reasoning and
   budget settings are removed (old lines are ignored); the engine holds the
@@ -49,6 +76,16 @@ version is the root `VERSION` file. Each release tag `vX.Y.Z` must match
   `POST /answer/stream`, and the Slack bot becomes an adapter.
 - `AGENTS.md` and `ai-docs/` describe the workflow with exact commands, and
   stale Windows-prototype and OpenCode Zen references were removed.
+
+### Fixed
+
+- `deploy/scripts/smoke-test.sh` now accepts a **degraded** Slack bot, which is
+  what its own assertion already said. The bot answers `HTTP 503` whenever it is
+  not fully healthy — its `health_ok()` probe requires the engine to report
+  `ready`, so an unverified Drive root is enough — and `urlopen` raises on that
+  status, so the check aborted before reaching the assertion. Because
+  `auto-deploy.sh` rolls back on a failed smoke test, a good release was being
+  rejected over an external Drive permission.
 
 ## [0.3.0] - 2026-12-07
 

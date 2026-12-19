@@ -12,17 +12,24 @@ import pytest
 
 import mhab_drive_search.app as app_module
 from mhab_drive_search.answer import (
+    CONTEXT_MARKER,
     MARKER,
+    SEARCH_MARKER,
     AnswerSettings,
     ChatMessage,
     json_object,
+    render_context,
+    render_search,
     trim_history,
 )
 from mhab_drive_search.schemas import (
+    AnswerRequest,
     Candidate,
     CandidateResponse,
     Passage,
     RetrieveResponse,
+    SlackContextMessage,
+    SlackSearchMessage,
     Source,
 )
 from mhab_drive_search.settings import Settings
@@ -143,6 +150,8 @@ async def _stream(
     gateway: FakeGateway,
     *,
     messages: list[dict[str, str]] | None = None,
+    context: list[dict[str, str]] | None = None,
+    search: list[dict[str, str]] | None = None,
     answer_settings: AnswerSettings | None = None,
     token: str = TOKEN,
 ) -> tuple[int, list[dict[str, Any]]]:
@@ -161,12 +170,19 @@ async def _stream(
         lambda s: httpx.AsyncClient(transport=httpx.MockTransport(gateway.handler)),
     )
     app_module.app.state.retrieval_service = service
+    payload: dict[str, Any] = {
+        "messages": messages or [{"role": "user", "content": "How heavy is the fill?"}]
+    }
+    if context is not None:
+        payload["context"] = context
+    if search is not None:
+        payload["search"] = search
     transport = httpx.ASGITransport(app=app_module.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://engine") as client:
         response = await client.post(
             "/answer/stream",
             headers={"Authorization": f"Bearer {token}"},
-            json={"messages": messages or [{"role": "user", "content": "How heavy is the fill?"}]},
+            json=payload,
         )
     events = [
         json.loads(line[5:].strip())
@@ -323,3 +339,242 @@ def test_gateway_url_must_be_https_v1_on_public_hosts(url):
 )
 def test_gateway_url_allows_http_only_on_private_hosts(url):
     assert AnswerSettings(base_url=url).base_url == url
+
+
+# --- Slack channel context (ADR-0010) -------------------------------------
+
+
+def _context(*authors: str) -> list[dict[str, str]]:
+    return [
+        {"author": author, "text": f"{author} says something about the payload door"}
+        for author in authors
+    ]
+
+
+@pytest.mark.anyio
+async def test_answer_stream_renders_slack_context_once_before_the_history(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch, FakeService(), gateway, context=_context("ada", "grace")
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    messages = gateway.requests[-1]["messages"]
+    rendered = [m for m in messages if m["content"].startswith(CONTEXT_MARKER)]
+    assert len(rendered) == 1
+    # Order: answer rules, Drive evidence, Slack background, then the dialogue.
+    assert messages[0]["content"].startswith("You are MHAB-GPT")
+    assert messages[1]["content"].startswith(MARKER)
+    assert messages.index(rendered[0]) == 2
+    assert messages[-1] == {"role": "user", "content": "How heavy is the fill?"}
+    # Chronological inside one message, and the background is never a source.
+    body = rendered[0]["content"]
+    assert body.index("ada") < body.index("grace")
+    assert [s["url"] for s in events[-1]["sources"]] == ["https://drive.example.test/file-a"]
+
+
+@pytest.mark.anyio
+async def test_answer_stream_without_context_is_the_pre_adr_0010_payload(monkeypatch):
+    gateway = FakeGateway()
+    await _stream(monkeypatch, FakeService(), gateway)
+
+    messages = gateway.requests[-1]["messages"]
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in messages)
+    assert len(messages) == 3  # rules + evidence + the single question
+
+
+def _planner_messages(gateway: FakeGateway) -> list[dict[str, str]]:
+    """The messages of the planner call, which is not the last request."""
+    return next(
+        request["messages"]
+        for request in gateway.requests
+        if "retrieval planner" in request["messages"][0]["content"]
+    )
+
+
+@pytest.mark.anyio
+async def test_planner_selects_files_with_the_slack_context_attached(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch, FakeService(), gateway, context=_context("ada", "grace")
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    messages = _planner_messages(gateway)
+    rendered = [m for m in messages if m["content"].startswith(CONTEXT_MARKER)]
+    assert len(rendered) == 1, "the planner must receive the rendered background once"
+    # Background before the question it clarifies; the payload stays last.
+    assert messages.index(rendered[0]) == 1
+    assert messages[-1]["role"] == "user" and "question" in messages[-1]["content"]
+    assert "payload door" in rendered[0]["content"]
+
+
+@pytest.mark.anyio
+async def test_planner_without_context_is_the_pre_adr_0010_request(monkeypatch):
+    gateway = FakeGateway()
+    await _stream(monkeypatch, FakeService(), gateway)
+
+    messages = _planner_messages(gateway)
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in messages)
+    assert len(messages) == 2  # planner rules + the question and candidates
+
+
+@pytest.mark.anyio
+async def test_planner_gets_no_context_when_the_budget_is_zero(monkeypatch):
+    gateway = FakeGateway()
+    status, _events = await _stream(
+        monkeypatch,
+        FakeService(),
+        gateway,
+        context=_context("ada"),
+        answer_settings=_answer_settings(context_token_budget=0),
+    )
+
+    assert status == 200
+    messages = _planner_messages(gateway)
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in messages)
+
+
+def test_slack_context_budget_keeps_the_newest_and_drops_the_oldest():
+    context = _context(*[f"user-{index}" for index in range(12)])
+
+    rendered = render_context(
+        [SlackContextMessage(**item) for item in context], token_budget=120
+    )
+
+    assert rendered is not None
+    assert "user-11" in rendered["content"]
+    assert "user-0" not in rendered["content"]
+
+
+def test_slack_context_is_skipped_when_the_budget_is_zero():
+    context = [SlackContextMessage(author="ada", text="hello")]
+
+    assert render_context(context, 0) is None
+    assert render_context([], 1200) is None
+
+
+def test_answer_request_still_accepts_a_payload_without_context():
+    request = AnswerRequest.model_validate({"messages": [{"role": "user", "content": "hi"}]})
+
+    assert request.context == []
+    assert request.search == []
+
+
+# --- Slack message search (ADR-0013) --------------------------------------
+
+
+def _search(*authors: str) -> list[dict[str, str]]:
+    return [
+        {
+            "author": author,
+            "channel": "payload-log",
+            "text": f"{author} described the payload door test",
+        }
+        for author in authors
+    ]
+
+
+@pytest.mark.anyio
+async def test_answer_stream_renders_slack_search_after_the_context(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch,
+        FakeService(),
+        gateway,
+        context=_context("ada"),
+        search=_search("grace", "horatio"),
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    messages = gateway.requests[-1]["messages"]
+    rendered_search = [m for m in messages if m["content"].startswith(SEARCH_MARKER)]
+    rendered_context = [m for m in messages if m["content"].startswith(CONTEXT_MARKER)]
+    assert len(rendered_search) == 1 and len(rendered_context) == 1
+    # Order: answer rules, Drive evidence, recent context, search, dialogue.
+    assert messages[0]["content"].startswith("You are MHAB-GPT")
+    assert messages[1]["content"].startswith(MARKER)
+    assert messages.index(rendered_context[0]) == 2
+    assert messages.index(rendered_search[0]) == 3
+    assert messages[-1] == {"role": "user", "content": "How heavy is the fill?"}
+    # Search lines carry the channel, and the hits are never Drive sources.
+    body = rendered_search[0]["content"]
+    assert "#payload-log grace" in body and "#payload-log horatio" in body
+    assert [s["url"] for s in events[-1]["sources"]] == ["https://drive.example.test/file-a"]
+
+
+@pytest.mark.anyio
+async def test_answer_stream_without_search_is_the_pre_adr_0013_payload(monkeypatch):
+    gateway = FakeGateway()
+    await _stream(monkeypatch, FakeService(), gateway)
+
+    messages = gateway.requests[-1]["messages"]
+    assert not any(m["content"].startswith(SEARCH_MARKER) for m in messages)
+    assert len(messages) == 3  # rules + evidence + the single question
+
+
+@pytest.mark.anyio
+async def test_planner_selects_files_with_the_slack_search_attached(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch, FakeService(), gateway, search=_search("grace")
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    messages = _planner_messages(gateway)
+    rendered = [m for m in messages if m["content"].startswith(SEARCH_MARKER)]
+    assert len(rendered) == 1, "the planner must receive the rendered search once"
+    assert messages.index(rendered[0]) == 1
+    assert messages[-1]["role"] == "user" and "question" in messages[-1]["content"]
+    assert "payload door test" in rendered[0]["content"]
+
+
+@pytest.mark.anyio
+async def test_planner_gets_no_search_when_the_budget_is_zero(monkeypatch):
+    gateway = FakeGateway()
+    status, _events = await _stream(
+        monkeypatch,
+        FakeService(),
+        gateway,
+        search=_search("grace"),
+        answer_settings=_answer_settings(search_token_budget=0),
+    )
+
+    assert status == 200
+    messages = _planner_messages(gateway)
+    assert not any(m["content"].startswith(SEARCH_MARKER) for m in messages)
+
+
+def test_slack_search_budget_keeps_the_most_relevant_and_drops_the_least():
+    # The bot sends search hits most relevant first; the most relevant must survive.
+    search = _search(*[f"user-{index}" for index in range(11, -1, -1)])
+
+    rendered = render_search(
+        [SlackSearchMessage(**item) for item in search], token_budget=120
+    )
+
+    assert rendered is not None
+    assert "user-11" in rendered["content"]
+    assert "user-0" not in rendered["content"]
+
+
+def test_slack_search_is_skipped_when_the_budget_is_zero():
+    search = [SlackSearchMessage(author="ada", channel="general", text="hello")]
+
+    assert render_search(search, 0) is None
+    assert render_search([], 1200) is None
+
+
+@pytest.mark.anyio
+async def test_zero_context_budget_disables_the_message_without_changing_answers(monkeypatch):
+    gateway = FakeGateway()
+    status, events = await _stream(
+        monkeypatch,
+        FakeService(),
+        gateway,
+        context=_context("ada"),
+        answer_settings=_answer_settings(context_token_budget=0),
+    )
+
+    assert status == 200 and events[-1]["type"] == "answer"
+    assert not any(m["content"].startswith(CONTEXT_MARKER) for m in gateway.requests[-1]["messages"])
