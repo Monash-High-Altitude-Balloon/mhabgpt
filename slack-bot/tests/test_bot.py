@@ -309,6 +309,48 @@ async def test_bolt_event_registration_and_socket_mode_client_hooks():
     assert callable(handler.client.is_connected)
 
 
+@pytest.mark.anyio
+async def test_cpd_command_acknowledges_with_fixed_form_link():
+    from mhab_slack_bot.__main__ import handle_cpd_command
+
+    responses = []
+
+    async def ack(response):
+        responses.append(response)
+
+    await handle_cpd_command(ack)
+
+    expected_url = (
+        "https://docs.google.com/forms/d/e/"
+        "1FAIpQLSf7uz_rk3g2wNB9dvH6V4GIufPUuD_8svtPHJRDMHTDQUIE9g/viewform"
+    )
+    assert responses == [{"text": expected_url, "response_type": "ephemeral"}]
+
+
+def test_cpd_command_is_registered():
+    from mhab_slack_bot.__main__ import handle_cpd_command, register_handlers
+
+    class Registry:
+        def __init__(self):
+            self.commands = {}
+
+        def event(self, _name):
+            return lambda handler: handler
+
+        def command(self, name):
+            def register(handler):
+                self.commands[name] = handler
+                return handler
+
+            return register
+
+    registry = Registry()
+    bot, _ = _bot()
+    register_handlers(registry, bot)
+
+    assert registry.commands == {"/cpd": handle_cpd_command}
+
+
 # --- Recent channel context for grounded answers (ADR-0010) ----------------
 
 NOW_TS = 1_700_000_000.0
