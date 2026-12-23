@@ -17,6 +17,15 @@ from .settings import get_settings
 logger = logging.getLogger(__name__)
 
 HEALTH_PROBE_INTERVAL_SECONDS = 30.0
+CPD_FORM_URL = (
+    "https://docs.google.com/forms/d/e/"
+    "1FAIpQLSf7uz_rk3g2wNB9dvH6V4GIufPUuD_8svtPHJRDMHTDQUIE9g/viewform"
+)
+
+
+async def handle_cpd_command(ack) -> None:
+    """Return the CPD form without invoking the retrieval pipeline."""
+    await ack({"text": CPD_FORM_URL, "response_type": "ephemeral"})
 
 
 def register_handlers(app: AsyncApp, bot: MhabSlackBot) -> None:
@@ -32,6 +41,7 @@ def register_handlers(app: AsyncApp, bot: MhabSlackBot) -> None:
 
     app.event("app_mention")(handle_payload)
     app.event("message")(handle_payload)
+    app.command("/cpd")(handle_cpd_command)
 
 
 async def run() -> None:
